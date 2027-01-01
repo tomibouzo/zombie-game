@@ -3,6 +3,7 @@
 #include "UI/HUD/HorrorHUD.h"
 #include "Core/Characters/prototype3Character.h"
 #include "Core/PlayerControllers/prototype3PlayerController.h"
+#include "Core/Settings/PrototypeDebugSettings.h"
 #include "Gameplay/Player/Inventory/PlayerItemUseComponent.h"
 #include "Gameplay/Combat/Weapons/PlayerWeaponComponent.h"
 #include "Gameplay/Player/Interaction/PlayerInteractionComponent.h"
@@ -56,7 +57,8 @@ void AHorrorHUD::DrawHUD()
 		Canvas->K2_DrawPolygon(nullptr, Center, FVector2D(2.5f * Scale), 32, FLinearColor(0.f, 1.f, 1.f, 1.f));
 	}
 	const auto* Use = PlayerCharacter->FindComponentByClass<UPlayerItemUseComponent>();
-	if (bGameplayAimVisible)
+	const auto* Debug = GetDefault<UPrototypeDebugSettings>();
+	if (bGameplayAimVisible && (Debug->bShowZombieHealth || Debug->bShowZombieDetection))
 	{
 		FVector Eye; FRotator View;
 		PlayerOwner->GetPlayerViewPoint(Eye,View);
@@ -71,6 +73,14 @@ void AHorrorHUD::DrawHUD()
 			if (GetWorld()->LineTraceSingleByChannel(Hit,Eye,Head,ECC_Visibility,Params)) continue;
 			FVector2D Screen;
 			if (!PlayerOwner->ProjectWorldLocationToScreen(Head,Screen)) continue;
+			if (Debug->bShowZombieHealth)
+			{
+				// Sits just below the detection bar, so either one reads correctly alone.
+				const float Health = FMath::Clamp(Z->Health / FMath::Max(Z->Tuning.MaxHealth, 1.f), 0.f, 1.f);
+				DrawRect(FLinearColor(.03f,.03f,.03f,.9f),Screen.X-42,Screen.Y+11,84,9);
+				DrawRect(FLinearColor(.16f,.42f,.12f),Screen.X-40,Screen.Y+13,80*Health,5);
+			}
+			if (!Debug->bShowZombieDetection) continue;
 			const auto* AI = Cast<AZombieAIController>(Z->GetController());
 			const bool Alert = AI && AI->IsAlerted();
 			const bool Contact = AI && AI->HasVisualContact();

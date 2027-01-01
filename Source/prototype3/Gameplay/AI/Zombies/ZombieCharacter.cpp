@@ -37,8 +37,9 @@ AZombieCharacter::AZombieCharacter()
 	FacingMarker->SetStaticMesh(Cube.Object);
 	FacingMarker->SetRelativeLocation(FVector(36, 0, 50));
 	FacingMarker->SetRelativeScale3D(FVector(.3, .15, .15));
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> Mannequin(TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
-	GetMesh()->SetSkeletalMesh(Mannequin.Object);
+	// Shares SK_Mannequin with Manny, so the mannequin animations below play on it directly.
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> ZombieMesh(TEXT("/Game/Zombies/Zombie01/SK_Zombie01.SK_Zombie01"));
+	GetMesh()->SetSkeletalMesh(ZombieMesh.Object);
 	GetMesh()->SetRelativeLocation(FVector(0,0,-88));
 	GetMesh()->SetRelativeRotation(FRotator(0,-90,0));
 	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
