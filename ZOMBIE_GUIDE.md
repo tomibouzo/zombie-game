@@ -5,7 +5,7 @@
 Usar este checkout: `C:\Users\valen\Documents\Codex\inventory-work\prototype3.uproject` (es el acceso corto al proyecto de este chat).
 
 1. Abrir `/Game/Zombies/Lvl_ZombieLab` en Unreal y pulsar Play.
-2. El zombi usa el maniquí Manny del proyecto, con reposo, caminata, golpes y caída. La tercera animación es un ataque provisional para la mordida; no es una animación de mordida dedicada. Desactivar **Use Mannequin** en Details vuelve a la geometría con indicador frontal.
+2. El zombi usa el modelo `/Game/Zombies/Zombie01/SK_Zombie01` sobre el esqueleto de Manny, con sus animaciones de reposo, caminata, golpes y caída. La tercera animación es un ataque provisional para la mordida; no es una animación de mordida dedicada. Desactivar **Use Mannequin** en Details vuelve a la geometría con indicador frontal.
 3. Acercarse agachado por detrás, caminar/correr cerca y cruzar su campo visual para comparar detección.
 4. Usar la pared y la esquina para romper contacto. El zombi buscará desde su última pista y podrá escuchar nuevos pasos.
 5. Acercarse para probar golpe, golpe y mordida. Apartarse durante la preparación evita el impacto si se sale del alcance.
