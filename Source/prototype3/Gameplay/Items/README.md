@@ -135,7 +135,8 @@ establish a contents simulation or authoritative real-world specifications.
 
 The existing bandage remains 0.05 kg, medical/handheld, with secondary healing data
 for 25 health and no primary action. The player item-use prototype executes healing
-after its use timer. New intent tags still have no gameplay effect. Shared
+after its use timer. MeleeAttack, Fire and Aim are executed by the player's melee and weapon
+components, and ToggleLight by the flashlight; the other intent tags still have no gameplay effect. Shared
 definitions have no assigned icons or world meshes; temporary world-drop shapes
 are generated separately.
 

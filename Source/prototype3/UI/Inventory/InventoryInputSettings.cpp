@@ -31,7 +31,7 @@ TArray<FKey> DefaultKeys()
 	Set(A::PickUpWorld, EKeys::E); Set(A::DropHeld, EKeys::P);
 	Set(A::BuildMenu, EKeys::B); Set(A::BuildPrevious, EKeys::Q); Set(A::BuildNext, EKeys::E);
 	Set(A::BuildRotate, EKeys::R); Set(A::BuildExit, EKeys::V);
-	Set(A::ToggleFlashlight, EKeys::F);
+	Set(A::ToggleFlashlight, EKeys::F); Set(A::Reload, EKeys::R);
 	return Result;
 }
 }
@@ -196,7 +196,7 @@ uint32 UInventoryInputSettings::Contexts(A Action)
 	if (Action >= A::BuildPrevious && Action <= A::BuildExit) return Build;
 	if (Action == A::Toggle) return Game | Inventory | Build;
 	if (Action == A::Stow || Action == A::DropHeld) return Game | Inventory;
-	if (Action == A::PickUpWorld) return Game;
+	if (Action == A::PickUpWorld || Action == A::Reload) return Game;
 	if (Action == A::ShowQuick) return Game | Pockets | PocketDrag | Build;
 	if (Action == A::CyclePocket) return Backpack | BackpackDrag;
 	if (Action == A::FasterRotation || Action == A::SlowerRotation) return PocketDrag | BackpackDrag;
@@ -250,7 +250,7 @@ EControlSection UInventoryInputSettings::Section(A Action)
 	if (Action >= A::BuildMenu && Action <= A::BuildExit) return EControlSection::Building;
 	if (Action >= A::MoveForward && Action <= A::Crouch) return EControlSection::Movement;
 	if ((Action >= A::Primary && Action <= A::Water) || Action == A::Stow || Action == A::DropHeld || Action == A::PickUpWorld
-		|| Action == A::ToggleFlashlight) return EControlSection::ItemActions;
+		|| Action == A::ToggleFlashlight || Action == A::Reload) return EControlSection::ItemActions;
 	if (Action == A::Toggle || Action == A::ShowQuick) return EControlSection::Gameplay;
 	return EControlSection::Inventory;
 }
@@ -307,6 +307,7 @@ FString UInventoryInputSettings::Label(A Action)
 	case A::BuildRotate: return TEXT("Rotate piece");
 	case A::BuildExit: return TEXT("Exit build mode");
 	case A::ToggleFlashlight: return TEXT("Toggle flashlight");
+	case A::Reload: return TEXT("Reload");
 	default: return TEXT("Retired action");
 	}
 }
@@ -323,6 +324,7 @@ FString UInventoryInputSettings::HoverDescription(A Action)
 	case A::Bandage: return TEXT("Tap to take a bandage from your pockets into your hands. Hold to take it and begin healing. Release early to cancel healing and keep the bandage in your hands.");
 	case A::Stow: return TEXT("Return the held item to the place it was stored. If the item was taken from a backpack, it can only be stowed until the backpack is closed. Does nothing if the item can't be stowed.");
 	case A::PickUpWorld: return TEXT("Takes the item into your hands. Your current item is stowed if possible. Otherwise, replacement requires Allow item replace.");
+	case A::Reload: return TEXT("Reload the pistol in your hands.");
 	case A::DropHeld: return TEXT("Drop the item in your hands at your feet. Works in inventory too.");
 	case A::Toggle: return TEXT("Two opening modes: tap for quick access while crouched and stationary; hold for slower access that allows walking. Release before the slower opening finishes to cancel. Press again to close.");
 	case A::CyclePocket: return TEXT("Show the next pocket while the backpack is open. Also works while dragging an item.");

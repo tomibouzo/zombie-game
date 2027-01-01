@@ -47,6 +47,8 @@ public:
 	void ReleaseItem(FGuid Id) { ReservedItems.Remove(Id); }
 	bool IsReserved(FGuid Id) const { return ReservedItems.Contains(Id); }
 	bool ConsumeReservedItem(FGuid Id);
+	/** Changes the rounds stored in a firearm the player owns. */
+	bool SetLoadedRounds(FGuid Id, int32 Rounds);
 	bool FindSpace(FGuid Id, FName Pocket, FVector2D& OutPosition) const;
 private:
 	friend class UZoneTravelComponent;

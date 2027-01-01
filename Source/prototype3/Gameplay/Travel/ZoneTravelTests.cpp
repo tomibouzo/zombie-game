@@ -192,7 +192,7 @@ bool FZoneRestoreTest::RunTest(const FString&)
 	const FShelterSlot FirstWall = At(K::Edge, 1, 1), SecondWall = At(K::Edge, 1, 3);
 	const FShelterSlot FirstRoof = At(K::Roof, 1, 1), SecondRoof = At(K::Roof, 1, 2);
 	const FShelterSlot DoorSlot = At(K::Edge, 4, 4), LampSlot = At(K::Cell, 3, 1), ChestSlot = At(K::Cell, 0, 1), StockSlot = At(K::Cell, 4, 1);
-	FGuid Held, InChest, Stocked, Dropped;
+	FGuid Held, InChest, Stocked, Dropped, Pistol;
 	FName ChestPocket;
 	int32 Carried = 0;
 	{
@@ -232,6 +232,9 @@ bool FZoneRestoreTest::RunTest(const FString&)
 		TestEqual(TEXT("Item goes in chest"), Before.Inventory->AddItem(Stored, Beans.Id, ChestPocket, FVector2D(200, 200), 30), EInventoryResult::Success);
 		auto* Loose = ADroppedItem::SpawnWorldItem(Before.World, Beans, FTransform(FVector(900, -300, 50)));
 		Dropped = Loose->GetItem().InstanceId;
+		for (const FInventoryEntry& Item : Before.Inventory->GetEntries())
+			if (Item.Item.Definition && Item.Item.Definition->ItemId == TEXT("Pistol")) Pistol = Item.Item.InstanceId;
+		TestTrue(TEXT("Carried pistol is partly loaded"), Before.Inventory->SetLoadedRounds(Pistol, 4));
 		Before.Vitals->ApplyDamage(40, false);
 		Carried = Before.Inventory->GetEntries().Num();
 		FZoneTravelTestAccess::UseSlot(Before.Travel, 0);
@@ -255,6 +258,7 @@ bool FZoneRestoreTest::RunTest(const FString&)
 		TestEqual(TEXT("Door rotation"), After.Area->GetModel().Find(DoorSlot)->Turns, 1);
 		FInventoryEntry Entry;
 		TestTrue(TEXT("Chest keeps its item and angle"), After.Inventory->GetItem(InChest, Entry) && Entry.PocketId == ChestPocket && Entry.AngleDegrees == 30);
+		TestTrue(TEXT("Pistol keeps its rounds"), After.Inventory->GetItem(Pistol, Entry) && Entry.Item.LoadedRounds == 4);
 		TestTrue(TEXT("Chest owns its restored storage"), Chest && Chest->GetStoragePocket() == ChestPocket && !Chest->CanRemove());
 		TestEqual(TEXT("Carried items are not duplicated"), After.Inventory->GetEntries().Num(), Carried);
 		TestTrue(TEXT("Looted backpack is still held"), After.Use->GetHeldId() == Held && After.Inventory->GetItem(Held, Entry) && After.Inventory->IsReserved(Held));

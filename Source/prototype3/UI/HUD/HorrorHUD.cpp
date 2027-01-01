@@ -4,6 +4,7 @@
 #include "Core/Characters/prototype3Character.h"
 #include "Core/PlayerControllers/prototype3PlayerController.h"
 #include "Gameplay/Player/Inventory/PlayerItemUseComponent.h"
+#include "Gameplay/Combat/Weapons/PlayerWeaponComponent.h"
 #include "Gameplay/Player/Interaction/PlayerInteractionComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -85,6 +86,18 @@ void AHorrorHUD::DrawHUD()
 		}
 	}
 	if (!Use || !bGameplayAimVisible) return;
+	if (const auto* Weapon = PlayerCharacter->FindComponentByClass<UPlayerWeaponComponent>(); Weapon && Weapon->GetWeapon() == EHeldWeapon::Pistol)
+	{
+		const int32 Rounds = Weapon->GetLoadedRounds();
+		FString Ammo = FString::Printf(TEXT("%d / %d"), Rounds, Weapon->GetMagazineSize());
+		if (Weapon->IsReloading()) Ammo = TEXT("Reloading...");
+		else if (Rounds == 0) Ammo += TEXT("   [") + GetDefault<UInventoryInputSettings>()->KeyLabel(EInventoryControl::Reload) + TEXT("] Reload");
+		float Width, Height;
+		GetTextSize(Ammo, Width, Height, GEngine->GetMediumFont());
+		const float Left = Canvas->SizeX - 48.f - Width, Top = Canvas->SizeY - 48.f - Height;
+		DrawRect(FLinearColor(.02f, .02f, .02f, .85f), Left - 12.f, Top - 8.f, Width + 24.f, Height + 16.f);
+		DrawText(Ammo, Rounds > 0 ? FLinearColor(.85f, .85f, .82f) : FLinearColor(.75f, .12f, .1f), Left, Top, GEngine->GetMediumFont());
+	}
 	if (Use->IsPickupBlockedNoticeVisible())
 	{
 		constexpr float Width = 380.f;

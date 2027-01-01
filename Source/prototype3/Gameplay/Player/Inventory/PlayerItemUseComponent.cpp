@@ -4,6 +4,7 @@
 #include "Gameplay/Player/Inventory/InventoryTestSpikes.h"
 #include "Gameplay/Player/Vitals/PlayerVitalsComponent.h"
 #include "Gameplay/Combat/Melee/PlayerMeleeComponent.h"
+#include "Gameplay/Combat/Weapons/PlayerWeaponComponent.h"
 #include "Gameplay/Items/ItemActionData.h"
 #include "Gameplay/Items/ItemDefinition.h"
 #include "UI/Inventory/InventoryDemoData.h"
@@ -264,6 +265,7 @@ bool UPlayerItemUseComponent::PressItemAction(bool bSecondary)
 	if (const auto* Intent = Cast<UIntentItemActionData>(Contract); Intent
 		&& Intent->ActionTag == FGameplayTag::RequestGameplayTag(TEXT("Item.Action.ToggleLight"), false))
 	{ ToggleHeldLight(); return true; }
+	if (HandleWeaponAction(Contract)) return true;
 	const auto* Action = HealingAction(bSecondary);
 	if (!Action) { Status = TEXT("This item's action is not implemented yet."); return true; }
 	if (!Vitals || !Vitals->IsAlive() || Vitals->GetCurrentHealth() >= Vitals->GetMaxHealth())
@@ -277,8 +279,25 @@ bool UPlayerItemUseComponent::PressItemAction(bool bSecondary)
 	return true;
 }
 
+bool UPlayerItemUseComponent::HandleWeaponAction(const UItemActionData* Contract)
+{
+	const auto* Intent = Cast<UIntentItemActionData>(Contract);
+	auto* Weapon = GetOwner()->FindComponentByClass<UPlayerWeaponComponent>();
+	if (!Intent || !Weapon) return false;
+	auto Is = [Intent](const TCHAR* Tag) { return Intent->ActionTag == FGameplayTag::RequestGameplayTag(Tag, false); };
+	if (Is(TEXT("Item.Action.Fire"))) { Weapon->TryFire(); return true; }
+	if (Is(TEXT("Item.Action.Aim"))) { Weapon->SetAiming(true); return true; }
+	auto* Melee = GetOwner()->FindComponentByClass<UPlayerMeleeComponent>();
+	if (!Melee || !Is(TEXT("Item.Action.MeleeAttack"))) return false;
+	// Holding the button keeps attacking, like the unarmed punch.
+	Melee->StartAttacking();
+	return true;
+}
+
 void UPlayerItemUseComponent::ReleaseItemAction(bool bSecondary)
 {
+	// Aiming is the only held weapon action here; the character stops melee on release.
+	if (auto* Weapon = bSecondary ? GetOwner()->FindComponentByClass<UPlayerWeaponComponent>() : nullptr) Weapon->SetAiming(false);
 	if (bUsing && !bUsingFromQuickKey && bActiveSecondary == bSecondary) CancelUse();
 }
 
@@ -367,6 +386,7 @@ bool UPlayerItemUseComponent::BeginOpenBackpack(bool bSelectMode)
 	if (!Backpack.IsValid() || !bBackpackEquipped || !Vitals || !Vitals->IsAlive()) return false;
 	if (IsBackpackActive()) return true;
 	CancelUse();
+	if (auto* Weapon = GetOwner()->FindComponentByClass<UPlayerWeaponComponent>()) Weapon->CancelActions();
 	if (auto* Character = Cast<Aprototype3Character>(GetOwner())) Character->PrepareForItemUse();
 	BackpackMode = bSelectMode ? EBackpackMode::Selecting : EBackpackMode::Quick;
 	bOpening = true;
@@ -416,6 +436,7 @@ bool UPlayerItemUseComponent::OpenChest(FName PocketId)
 	const auto Pockets = Inventory->GetPockets();
 	if (!Pockets.ContainsByPredicate([PocketId](const FInventoryPocket& Pocket) { return Pocket.Id == PocketId; })) return false;
 	CancelUse();
+	if (auto* Weapon = GetOwner()->FindComponentByClass<UPlayerWeaponComponent>()) Weapon->CancelActions();
 	CancelArrangement();
 	StopInventoryMovement();
 	OpenChestPocket = PocketId;
@@ -632,8 +653,11 @@ void UPlayerItemUseComponent::UpdateVisual()
 	// Stowing, dropping or swapping the item switches its light off.
 	if (bHeldLightOn && HeldId != HeldLightItem) { bHeldLightOn = false; HeldLightItem.Invalidate(); }
 	if (HeldLight && HeldLight->IsVisible() != IsHeldLightOn()) HeldLight->SetVisibility(IsHeldLightOn());
+	auto* Weapon = GetOwner() ? GetOwner()->FindComponentByClass<UPlayerWeaponComponent>() : nullptr;
+	if (Weapon) Weapon->RefreshHeldItem();
 	if (!HeldVisual) return;
-	HeldVisual->SetVisibility(HasHeldItem());
+	// Weapons have their own models in the hand.
+	HeldVisual->SetVisibility(HasHeldItem() && (!Weapon || Weapon->GetWeapon() == EHeldWeapon::None));
 	const float Motion = bUsing ? FMath::Sin(GetProgress()*PI*6) : 0;
 	HeldVisual->SetRelativeLocation(FVector(35,12,-13 + Motion*1.5));
 	HeldVisual->SetRelativeRotation(FRotator(75 + Motion*8,0,0));

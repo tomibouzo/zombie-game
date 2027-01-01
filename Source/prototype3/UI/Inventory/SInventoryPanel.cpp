@@ -637,14 +637,14 @@ int32 SInventoryPanel::OnPaint(const FPaintArgs&, const FGeometry& G, const FSla
 		TArray<SlateIndex> Indices;
 		for (const auto& Part : Profile.GetTransformedParts(Center, Angle))
 		{
-			const int32 Base = Vertices.Num();
+			const int32 FirstVertex = Vertices.Num();
 			for (FVector2D P : Part.Vertices)
 				Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(G.GetAccumulatedRenderTransform(), FVector2f(P), FVector2f::ZeroVector, Color.ToFColor(true)));
 			for (int32 I = 1; I + 1 < Part.Vertices.Num(); ++I)
 			{
-				Indices.Add(static_cast<SlateIndex>(Base));
-				Indices.Add(static_cast<SlateIndex>(Base + I));
-				Indices.Add(static_cast<SlateIndex>(Base + I + 1));
+				Indices.Add(static_cast<SlateIndex>(FirstVertex));
+				Indices.Add(static_cast<SlateIndex>(FirstVertex + I));
+				Indices.Add(static_cast<SlateIndex>(FirstVertex + I + 1));
 			}
 		}
 		const auto Handle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*Brush);

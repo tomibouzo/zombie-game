@@ -10,6 +10,7 @@ class UPlayerVitalsComponent;
 class UStaticMeshComponent;
 class AInventoryTestSpikes;
 class UHealingItemActionData;
+class UItemActionData;
 class ADroppedItem;
 class USpotLightComponent;
 
@@ -140,6 +141,7 @@ private:
 	bool bUsingFromQuickKey = false;
 	bool bActiveSecondary = false;
 	const UHealingItemActionData* HealingAction(bool bSecondary) const;
+	bool HandleWeaponAction(const UItemActionData* Contract);
 	void UpdateVisual();
 	void TrySpawnSpikes();
 	bool bSpikesSpawnAttempted = false;

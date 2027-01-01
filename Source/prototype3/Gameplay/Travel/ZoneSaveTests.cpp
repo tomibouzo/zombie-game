@@ -27,9 +27,11 @@ bool FZoneSaveIdentityTest::RunTest(const FString& Parameters)
 	Stored.Item.InstanceId = FGuid::NewGuid();
 	Stored.PocketId = Chest.ChestPocket;
 	Stored.AngleDegrees = 45;
+	Stored.Item.LoadedRounds = 3;
 	auto& Drop = Before->Drops.AddDefaulted_GetRef();
 	Drop.Item.InstanceId = FGuid::NewGuid();
 	Drop.Transform = FTransform(FVector(60, 12, 9));
+	Drop.Item.LoadedRounds = 0;
 
 	TArray<uint8> Bytes;
 	if (!TestTrue(TEXT("Serialize slot"), UGameplayStatics::SaveGameToMemory(Before, Bytes))) return false;
@@ -48,6 +50,9 @@ bool FZoneSaveIdentityTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Piece rotation"), After->Pieces[0].Placement.Turns, 3);
 	TestTrue(TEXT("Drop identity and position"), After->Drops[0].Item.InstanceId == Drop.Item.InstanceId
 		&& After->Drops[0].Transform.Equals(Drop.Transform));
+	TestEqual(TEXT("Stored rounds"), After->Entries[1].Item.LoadedRounds, 3);
+	TestEqual(TEXT("An emptied pistol stays empty"), After->Drops[0].Item.GetLoadedRounds(10), 0);
+	TestEqual(TEXT("Unrecorded rounds read as a full magazine"), After->Entries[0].Item.GetLoadedRounds(10), 10);
 	return true;
 }
 #endif
