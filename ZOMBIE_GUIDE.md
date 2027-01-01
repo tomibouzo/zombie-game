@@ -44,6 +44,7 @@ El componente **Melee** del jugador tiene **Impact Strength**, inicialmente 10. 
 ## Reglas del prototipo
 
 - Barra amarilla: sospecha. Barra roja: objetivo detectado y visible. BUSCANDO: sigue alerta, pero perdió contacto.
+- Barra verde: vida restante. **Esc > Options > Debug** permite mostrar u ocultar por separado la vida y la detección.
 - El indicador solo se dibuja frente a la cámara, a distancia limitada y sin una pared que lo oculte.
 - Ver de cerca confirma más rápido, con una transición gradual hacia la detección lejana. Se comprueban torso y cabeza: una cobertura baja no oculta una cabeza expuesta. Agacharse reduce la altura de esas comprobaciones y no vuelve invisible al jugador.
 - Un ruido registra un lugar; no proporciona seguimiento de su emisor.

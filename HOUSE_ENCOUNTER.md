@@ -312,6 +312,9 @@ section, and is applied before player startup. It does not require Apply changes
 change control bindings, or get cleared by resetting controls. Maps and source
 files do not store the user's choice.
 
+**Show zombie health bars** and **Show zombie detection level** control the bars
+above each zombie. They are display only, start on and are saved in the same section.
+
 ## Exit state
 
 Crossing the entrance outward with the assigned player offers the section prompt.

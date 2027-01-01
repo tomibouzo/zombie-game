@@ -2,6 +2,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "UI/Pause/SPauseMenu.h"
+#include "Core/Settings/PrototypeDebugSettings.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
@@ -169,6 +171,44 @@ bool FPauseMenuDefaultSettingsTest::RunTest(const FString&)
 		TestEqual(TEXT("Inventory reset restores draft rotation speed"),Menu->GetEditingControls()->TurnSpeed,120.f);
 		TestEqual(TEXT("Live rotation speed unchanged"),Settings->TurnSpeed,210.f);
 	}
+	return true;
+}
+namespace
+{
+TSharedPtr<SCheckBox> FindCheckBox(const TSharedRef<SWidget>& Widget, const FString& Text)
+{
+	if (Widget->GetType() == TEXT("SCheckBox") && ContainsText(Widget, Text)) return StaticCastSharedRef<SCheckBox>(Widget);
+	for (int32 I = 0; I < Widget->GetChildren()->Num(); ++I)
+		if (const auto Found = FindCheckBox(Widget->GetChildren()->GetChildAt(I), Text)) return Found;
+	return nullptr;
+}
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZombieDisplayTogglesTest, "Prototype.Inventory.ZombieDisplayToggles",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZombieDisplayTogglesTest::RunTest(const FString&)
+{
+	auto* Debug = GetMutableDefault<UPrototypeDebugSettings>();
+	const bool bHealth = Debug->bShowZombieHealth, bDetection = Debug->bShowZombieDetection, bInvisible = Debug->bInvisibleToZombies;
+	ON_SCOPE_EXIT { Debug->bShowZombieHealth = bHealth; Debug->bShowZombieDetection = bDetection; Debug->SaveConfig(); };
+	Debug->bShowZombieHealth = Debug->bShowZombieDetection = true;
+	const auto Menu = SNew(SPauseMenu).SaveControls(false);
+	Menu->ShowOptions(); Menu->ShowCategory(EOptionsCategory::Debug);
+	const auto Health = FindCheckBox(Menu, TEXT("Show zombie health bars"));
+	const auto Detection = FindCheckBox(Menu, TEXT("Show zombie detection level"));
+	if (!TestTrue(TEXT("Debug page has both zombie display switches"), Health.IsValid() && Detection.IsValid())) return false;
+	TestTrue(TEXT("Switches reflect the saved choices"), Health->IsChecked() && Detection->IsChecked());
+	const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(1100, 760), FSlateLayoutTransform());
+	const FKeyEvent Accept(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0);
+	auto Press = [&](const TSharedPtr<SCheckBox>& Box) { Box->OnKeyDown(Geometry, Accept); Box->OnKeyUp(Geometry, Accept); };
+	Press(Health);
+	TestTrue(TEXT("Health switch changes only health bars"), !Debug->bShowZombieHealth && Debug->bShowZombieDetection);
+	Press(Detection); Press(Health);
+	TestTrue(TEXT("Detection switch changes only detection"), Debug->bShowZombieHealth && !Debug->bShowZombieDetection);
+	Debug->bShowZombieHealth = false; Debug->bShowZombieDetection = true;
+	Debug->ReloadConfig();
+	TestTrue(TEXT("Choices reload from saved configuration"), Debug->bShowZombieHealth && !Debug->bShowZombieDetection);
+	TestEqual(TEXT("Invisibility choice is untouched"), Debug->bInvisibleToZombies, bInvisible);
+	TestFalse(TEXT("Display choices leave no unsaved controls"), Menu->HasUnsavedChanges());
 	return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FQuickItemBindingsTest, "Prototype.Inventory.QuickItemBindings",

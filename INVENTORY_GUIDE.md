@@ -50,6 +50,9 @@ restarts and recompilation. It defaults to off until changed and lives in a
 separate section of local `GameUserSettings.ini`; Apply, discard and Reset all
 controls do not change the saved Debug choice.
 
+**Debug > Show zombie health bars** and **Show zombie detection level** turn the
+two bars above each zombie on or off. Both start on, and apply and save the same way.
+
 ## Default controls
 
 All listed actions except Esc and floor-list scrolling are rebindable. Floor

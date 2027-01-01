@@ -24,6 +24,19 @@ TSharedRef<SWidget> Description(const FString& Text)
 {
 	return SNew(STextBlock).Text(FText::FromString(Text)).Font(Body).AutoWrapText(true);
 }
+/** Checkbox for a saved Debug choice that the HUD reads directly. */
+TSharedRef<SWidget> DebugDisplayToggle(const FString& Label, bool UPrototypeDebugSettings::* Choice)
+{
+	return SNew(SCheckBox)
+		.IsChecked_Lambda([Choice] { return GetDefault<UPrototypeDebugSettings>()->*Choice ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+		.OnCheckStateChanged_Lambda([Choice](ECheckBoxState State)
+		{
+			auto* Settings = GetMutableDefault<UPrototypeDebugSettings>();
+			Settings->*Choice = State == ECheckBoxState::Checked;
+			Settings->SaveConfig();
+		})
+		[Description(Label)];
+}
 }
 
 void SPauseMenu::Construct(const FArguments& Args)
@@ -141,7 +154,11 @@ void SPauseMenu::Construct(const FArguments& Args)
 				Settings->SaveConfig();
 			})
 			[Description(TEXT("Invisible to zombies"))]]
-		+SVerticalBox::Slot().AutoHeight()[Description(TEXT("Zombies ignore your sight and footsteps, abandon pursuit and attacks, and cannot damage you. You remain visible on screen."))];
+		+SVerticalBox::Slot().AutoHeight()[Description(TEXT("Zombies ignore your sight and footsteps, abandon pursuit and attacks, and cannot damage you. You remain visible on screen."))]
+		+SVerticalBox::Slot().AutoHeight().Padding(0,24,0,12)[DebugDisplayToggle(TEXT("Show zombie health bars"), &UPrototypeDebugSettings::bShowZombieHealth)]
+		+SVerticalBox::Slot().AutoHeight()[Description(TEXT("A green bar above each zombie shows its remaining health."))]
+		+SVerticalBox::Slot().AutoHeight().Padding(0,24,0,12)[DebugDisplayToggle(TEXT("Show zombie detection level"), &UPrototypeDebugSettings::bShowZombieDetection)]
+		+SVerticalBox::Slot().AutoHeight()[Description(TEXT("A bar and label above each zombie show how aware it is of you. Yellow is suspicion, red means it has detected and sees you."))];
 	ChildSlot[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
 		.BorderBackgroundColor(FLinearColor(.015f, .02f, .03f, 1.f)).Padding(24)
 		[SNew(SScaleBox).Stretch(EStretch::ScaleToFit)

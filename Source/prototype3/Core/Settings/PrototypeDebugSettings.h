@@ -12,4 +12,8 @@ class PROTOTYPE3_API UPrototypeDebugSettings : public UObject
 public:
 	UPROPERTY(Config)
 	bool bInvisibleToZombies = false;
+	UPROPERTY(Config)
+	bool bShowZombieHealth = true;
+	UPROPERTY(Config)
+	bool bShowZombieDetection = true;
 };
