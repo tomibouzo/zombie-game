@@ -367,6 +367,20 @@ bool AHouseEncounter::CheckExit()
 	return true;
 }
 
+bool AHouseEncounter::ReturnToSpawn()
+{
+	if (State != EHouseEncounterState::Choosing || !IsValid(Player)) return false;
+	const FVector Start = Placement.PlayerFeet + FVector(0,0,Player->GetSimpleCollisionHalfHeight()+2);
+	const FRotator Facing = GetActorRotation() + FRotator(0,90,0);
+	if (!Player->TeleportTo(Start, Facing, false, false)) return false;
+	Player->GetCharacterMovement()->StopMovementImmediately();
+	if (Player->GetController()) Player->GetController()->SetControlRotation(Facing);
+	PreviousFeet = Player->GetActorLocation() - FVector(0,0,Player->GetSimpleCollisionHalfHeight());
+	ExitDecision = FHouseExitDecision();
+	State = EHouseEncounterState::Active;
+	return true;
+}
+
 bool AHouseEncounter::ChooseNextSection(FName Choice)
 {
 	if (State != EHouseEncounterState::Choosing || !ExitDecision.Choose(Choice)) return false;

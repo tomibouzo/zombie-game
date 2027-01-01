@@ -33,6 +33,8 @@
 
 DEFINE_LOG_CATEGORY(LogUVisualStudioToolsBlueprintBreakpointExtension);
 
+// Build Tools installations lack the IDE automation types used by the breakpoint menu.
+#if WITH_VISUALSTUDIO_DTE
 static const FName GraphEditorModuleName(TEXT("GraphEditor"));
 
 void UVisualStudioToolsBlueprintBreakpointExtension::Initialize(FSubsystemCollectionBase& Collection)
@@ -574,3 +576,14 @@ void UVisualStudioToolsBlueprintBreakpointExtension::ShowOperationResultNotifica
 	NotificationItem->SetCompletionState(bBreakpointAdded ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
 	NotificationItem->ExpireAndFadeout();
 }
+#else
+void UVisualStudioToolsBlueprintBreakpointExtension::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+}
+
+void UVisualStudioToolsBlueprintBreakpointExtension::Deinitialize()
+{
+	Super::Deinitialize();
+}
+#endif // WITH_VISUALSTUDIO_DTE

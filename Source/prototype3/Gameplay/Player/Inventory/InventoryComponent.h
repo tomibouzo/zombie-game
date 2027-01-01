@@ -49,6 +49,7 @@ public:
 	bool ConsumeReservedItem(FGuid Id);
 	bool FindSpace(FGuid Id, FName Pocket, FVector2D& OutPosition) const;
 private:
+	friend class UZoneTravelComponent;
 	TSet<FGuid> ReservedItems;
 	UPROPERTY(Transient)
 	TArray<FInventoryItemProfile> Profiles;

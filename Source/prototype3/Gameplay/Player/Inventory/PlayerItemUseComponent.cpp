@@ -70,10 +70,11 @@ void UPlayerItemUseComponent::BeginPlay()
 	{
 		const FName Id = Entry.Item.Definition->ItemId;
 		if (Id.ToString().StartsWith(TEXT("Demo_"))) continue;
-		if (Id == TEXT("SmallBackpack")) { Backpack = Entry.Item; continue; }
 		FInventoryItemProfile Profile, Existing;
 		Catalog->GetProfile(Entry.ProfileId, Profile);
 		if (!Inventory->GetProfile(Profile.Id, Existing)) Inventory->RegisterProfile(Profile);
+		// Looted backpacks are ordinary items, so saves need the profile even though the worn one is not stored.
+		if (Id == TEXT("SmallBackpack")) { Backpack = Entry.Item; continue; }
 		const bool bQuick = Id == TEXT("CannedBeans") || Id == TEXT("WaterBottle") || (Id == TEXT("Bandage") && Bandages++ == 0);
 		if (Inventory->AddItem(Entry.Item, Profile.Id, Staging.Id, Entry.Position, Entry.AngleDegrees) != EInventoryResult::Success) continue;
 		FVector2D Position;
@@ -657,7 +658,7 @@ void UPlayerItemUseComponent::TrySpawnSpikes()
 	auto* Player = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
 	if (bSpikesSpawnAttempted || !Player || !Player->IsLocalPlayerController()) return;
 	bSpikesSpawnAttempted = true;
-	if (bSpawnTestSpikes)
+	if (bSpawnTestSpikes && !GetWorld()->GetMapName().EndsWith(TEXT("Lvl_Shelter")))
 	{
 		FVector Location = GetOwner()->GetActorLocation() + GetOwner()->GetActorForwardVector()*240 + GetOwner()->GetActorRightVector()*120;
 		FHitResult Floor;

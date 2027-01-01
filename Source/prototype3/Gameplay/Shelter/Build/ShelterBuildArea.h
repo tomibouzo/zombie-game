@@ -11,7 +11,7 @@ class UBoxComponent;
 /**
  * A fixed build grid placed in a level. Owns the data model and the actors that present it.
  * The actor origin is the grid's minimum corner on the floor; X and Y run along the grid.
- * Placed pieces are not saved: the grid starts empty each session.
+ * The travel session restores saved placements after the grid initializes.
  */
 UCLASS()
 class PROTOTYPE3_API AShelterBuildArea : public AActor

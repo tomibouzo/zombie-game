@@ -22,6 +22,7 @@ UCLASS(abstract, config="Game")
 class PROTOTYPE3_API Aprototype3PlayerController : public APlayerController
 {
 	GENERATED_BODY()
+	friend class UZoneTravelComponent;
 	
 public:
 
@@ -87,6 +88,7 @@ protected:
 	TArray<FKey> HeldMovementKeys() const;
 	UPROPERTY(Transient) TArray<TObjectPtr<UInputMappingContext>> FilteredMappingContexts;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void Destroyed() override;
 
 	/** Input Mapping Contexts */
 	UPROPERTY(EditAnywhere, Category="Input|Input Mappings")

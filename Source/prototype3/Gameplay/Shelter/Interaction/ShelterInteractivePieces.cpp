@@ -89,12 +89,12 @@ void AShelterDoorPiece::SetPreview(bool bValid)
 		SetPieceColor(*Mesh, PreviewColor(bValid));
 }
 
-bool AShelterDoorPiece::CanInteract(const AActor* Instigator) const
+bool AShelterDoorPiece::CanInteract(const AActor* InteractingActor) const
 {
-	return IsValid(Instigator) && !IsPreview();
+	return IsValid(InteractingActor) && !IsPreview();
 }
 
-FText AShelterDoorPiece::GetInteractionPrompt(const AActor* Instigator) const
+FText AShelterDoorPiece::GetInteractionPrompt(const AActor* InteractingActor) const
 {
 	if (!bOpen) return NSLOCTEXT("Interaction", "OpenDoor", "Open door");
 	return IsDoorwayOccupied()
@@ -112,9 +112,9 @@ bool AShelterDoorPiece::IsDoorwayOccupied() const
 	return GetWorld()->OverlapAnyTestByObjectType(Center, GetActorQuat(), Pawns, FCollisionShape::MakeBox(Extent), Query);
 }
 
-void AShelterDoorPiece::Interact(AActor* Instigator)
+void AShelterDoorPiece::Interact(AActor* InteractingActor)
 {
-	if (!CanInteract(Instigator) || (bOpen && IsDoorwayOccupied())) return;
+	if (!CanInteract(InteractingActor) || (bOpen && IsDoorwayOccupied())) return;
 	bOpen = !bOpen;
 	Hinge->SetRelativeRotation(FRotator(0, bOpen ? 90.f : 0.f, 0));
 }
@@ -146,9 +146,9 @@ void AShelterLampPiece::SetPreview(bool bValid)
 	SetPieceColor(*Shade, PreviewColor(bValid));
 }
 
-bool AShelterLampPiece::CanInteract(const AActor* Instigator) const
+bool AShelterLampPiece::CanInteract(const AActor* InteractingActor) const
 {
-	return IsValid(Instigator) && !IsPreview();
+	return IsValid(InteractingActor) && !IsPreview();
 }
 
 bool AShelterLampPiece::IsLit() const
@@ -156,14 +156,14 @@ bool AShelterLampPiece::IsLit() const
 	return Light->IsVisible();
 }
 
-FText AShelterLampPiece::GetInteractionPrompt(const AActor* Instigator) const
+FText AShelterLampPiece::GetInteractionPrompt(const AActor* InteractingActor) const
 {
 	return IsLit() ? NSLOCTEXT("Interaction", "LampOff", "Turn off lamp") : NSLOCTEXT("Interaction", "LampOn", "Turn on lamp");
 }
 
-void AShelterLampPiece::Interact(AActor* Instigator)
+void AShelterLampPiece::Interact(AActor* InteractingActor)
 {
-	if (!CanInteract(Instigator)) return;
+	if (!CanInteract(InteractingActor)) return;
 	const bool bLightOn = !IsLit();
 	Light->SetVisibility(bLightOn);
 	SetPieceColor(*Shade, bLightOn ? FLinearColor(1.f, .8f, .45f) : FLinearColor(.25f, .23f, .2f));
@@ -186,21 +186,21 @@ void AShelterChestPiece::SetPreview(bool bValid)
 	SetPieceColor(*Lid, PreviewColor(bValid));
 }
 
-bool AShelterChestPiece::CanInteract(const AActor* Instigator) const
+bool AShelterChestPiece::CanInteract(const AActor* InteractingActor) const
 {
-	const auto* Pawn = Cast<APawn>(Instigator);
+	const auto* Pawn = Cast<APawn>(InteractingActor);
 	return !IsPreview() && Pawn && Cast<Aprototype3PlayerController>(Pawn->GetController());
 }
 
-FText AShelterChestPiece::GetInteractionPrompt(const AActor* Instigator) const
+FText AShelterChestPiece::GetInteractionPrompt(const AActor* InteractingActor) const
 {
 	return NSLOCTEXT("Interaction", "OpenChest", "Open chest");
 }
 
-void AShelterChestPiece::Interact(AActor* Instigator)
+void AShelterChestPiece::Interact(AActor* InteractingActor)
 {
-	if (!CanInteract(Instigator)) return;
-	auto* Pawn = CastChecked<APawn>(Instigator);
+	if (!CanInteract(InteractingActor)) return;
+	auto* Pawn = CastChecked<APawn>(InteractingActor);
 	auto* Inventory = Pawn->FindComponentByClass<UInventoryComponent>();
 	if (!Inventory) return;
 	const FName Pocket = GetOrCreateStoragePocket(*Inventory);
@@ -219,6 +219,12 @@ FName AShelterChestPiece::GetOrCreateStoragePocket(UInventoryComponent& Inventor
 	StorageInventory = &Inventory;
 	StoragePocket = Pocket.Id;
 	return StoragePocket;
+}
+
+void AShelterChestPiece::BindRestoredPocket(UInventoryComponent& Inventory, FName Pocket)
+{
+	StorageInventory = &Inventory;
+	StoragePocket = Pocket;
 }
 
 bool AShelterChestPiece::CanRemove() const
