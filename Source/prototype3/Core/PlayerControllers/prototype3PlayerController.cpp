@@ -18,6 +18,7 @@
 #include "Components/InputComponent.h"
 #include "GameFramework/PlayerInput.h"
 #include "Gameplay/Combat/Melee/PlayerMeleeComponent.h"
+#include "Gameplay/Combat/Weapons/PlayerWeaponComponent.h"
 #include "UI/Inventory/InventoryInputSettings.h"
 #include "InputKeyEventArgs.h"
 #include "Gameplay/Player/Inventory/PlayerItemUseComponent.h"
@@ -378,6 +379,13 @@ bool Aprototype3PlayerController::InputKey(const FInputKeyEventArgs& Params)
 			{
 				// Does nothing unless the held item is a light source.
 				if (Params.Event == IE_Pressed) Use->ToggleHeldLight();
+				return true;
+			}
+			if (Controls->Matches(EInventoryControl::Reload, Params.Key))
+			{
+				// Does nothing unless a pistol with room in its magazine is held.
+				auto* Weapon = Params.Event == IE_Pressed && GetPawn() ? GetPawn()->FindComponentByClass<UPlayerWeaponComponent>() : nullptr;
+				if (Weapon) Weapon->StartReload();
 				return true;
 			}
 			for (int32 Slot = 0; Slot < 3; ++Slot)

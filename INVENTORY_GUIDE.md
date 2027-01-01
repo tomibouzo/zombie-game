@@ -82,6 +82,7 @@ sprint still requires forward input.
 | Gameplay | Pick up looked-at floor item | E |
 | Gameplay or inventory | Drop held item | P |
 | Gameplay | Toggle flashlight (only while a flashlight is in your hands; left mouse does the same) | F |
+| Gameplay | Reload the held pistol | R |
 | Gameplay or pockets | Open / close pockets | Tab |
 | Gameplay or inventory | Open / close backpack | I |
 | Backpack open | Next pocket | Tab |
@@ -103,6 +104,16 @@ The isolated geometry laboratory retains its B add-bandage test control.
 
 Primary and secondary execute only the matching item contract slot. A missing
 slot does nothing. With empty hands, primary retains the existing punch.
+**Knife:** primary slashes. Hold it to keep slashing. Stand upright and have stamina, as for the punch.
+**Pistol:** primary fires one shot per press, hold secondary to aim, R reloads its 10 rounds.
+Aiming is steadier and slows the player to a walk. Spare ammunition is unlimited until loot tables exist.
+Shots attract zombies within about 30 m, a temporary rule until the stealth rework.
+Stowing, dropping or opening a backpack or chest cancels a reload without adding rounds.
+Rounds stay with each pistol in pockets, chests, on the floor and in saves. A pistol
+without a recorded count, as in older saves, is full.
+Values are editable on the player's Weapon and melee components. The arm clips come from
+`Scripts/CreateWeaponAnimations.py`; code and checks are in `Gameplay/Combat/Weapons`.
+
 Bandage healing is **secondary**: hold right mouse for **3 seconds** to restore
 **25 health**. Release early to stop without consuming or healing.
 Most future consumables should follow the same hold/release rule.

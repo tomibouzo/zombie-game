@@ -150,6 +150,14 @@ bool UInventoryComponent::ReserveItem(FGuid Id)
 	return true;
 }
 
+bool UInventoryComponent::SetLoadedRounds(FGuid Id, int32 Rounds)
+{
+	const int32 Index = FindItem(Id);
+	if (Index == INDEX_NONE || Rounds < 0) return false;
+	Entries[Index].Item.LoadedRounds = Rounds;
+	return true;
+}
+
 bool UInventoryComponent::ConsumeReservedItem(FGuid Id)
 {
 	const int32 Index = FindItem(Id);

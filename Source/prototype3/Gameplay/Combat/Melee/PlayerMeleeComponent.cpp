@@ -1,5 +1,6 @@
 #include "Gameplay/Combat/Melee/PlayerMeleeComponent.h"
 #include "Gameplay/Combat/CombatImpact.h"
+#include "Gameplay/Combat/Weapons/PlayerWeaponComponent.h"
 #include "Core/Characters/prototype3Character.h"
 #include "Gameplay/Player/Inventory/PlayerItemUseComponent.h"
 #include "Animation/AnimInstance.h"
@@ -52,9 +53,24 @@ void UPlayerMeleeComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	TryAttack();
 }
 
+bool UPlayerMeleeComponent::CanAttackWithHands(FGuid& OutItem) const
+{
+	OutItem.Invalidate();
+	const auto* Use = GetOwner()->FindComponentByClass<UPlayerItemUseComponent>();
+	if (!Use) return true;
+	if (Use->IsOpeningBackpack()) return false;
+	if (!Use->HasHeldItem()) return true;
+	const auto* Weapon = GetOwner()->FindComponentByClass<UPlayerWeaponComponent>();
+	if (!Weapon || Weapon->GetWeapon() != EHeldWeapon::Knife) return false;
+	OutItem = Use->GetHeldId();
+	return true;
+}
+
 bool UPlayerMeleeComponent::TryAttack()
 {
-	if (auto* Use=GetOwner()->FindComponentByClass<UPlayerItemUseComponent>(); Use && (Use->HasHeldItem() || Use->IsOpeningBackpack())) return false;
+	FGuid Item;
+	if (!CanAttackWithHands(Item)) return false;
+	const bool bKnife = Item.IsValid();
 	Aprototype3Character* Character = Cast<Aprototype3Character>(GetOwner());
 	UWorld* World = GetWorld();
 	if (!Character || !World || !Character->HasAuthority() || !Character->IsAlive()
@@ -71,23 +87,28 @@ bool UPlayerMeleeComponent::TryAttack()
 		return false;
 	}
 
-	const float Interval = FMath::Max(AttackInterval, 0.05f);
+	const float Interval = FMath::Max(bKnife ? KnifeInterval : AttackInterval, 0.05f);
 	// Reserve the cooldown before spending: stamina listeners may invoke other actions.
 	NextAttackTime = World->GetTimeSeconds() + Interval;
-	if (!Character->TryConsumeStamina(FMath::Max(StaminaCost, 0.0f), Interval))
+	if (!Character->TryConsumeStamina(FMath::Max(bKnife ? KnifeStaminaCost : StaminaCost, 0.0f), Interval))
 	{
 		NextAttackTime = 0.0;
 		return false;
 	}
 
-	const float Delay = FMath::Clamp(HitDelay, 0.0f, Interval * 0.9f);
+	AttackItem = Item;
+	const float Delay = FMath::Clamp(bKnife ? KnifeHitDelay : HitDelay, 0.0f, Interval * 0.9f);
 	if (Delay > 0.0f)
 	{
 		World->GetTimerManager().SetTimer(HitTimer, this, &UPlayerMeleeComponent::ResolveAttack, Delay, false);
 	}
 
+	if (bKnife)
+	{
+		if (auto* Weapon = Character->FindComponentByClass<UPlayerWeaponComponent>()) Weapon->PlayKnifeSlash(Interval);
+	}
 	// The first-person mesh copies the body pose, including this existing slot.
-	if (AttackAnimation)
+	else if (AttackAnimation)
 	{
 		if (UAnimInstance* AnimInstance = Character->GetMesh()->GetAnimInstance())
 		{
@@ -114,7 +135,9 @@ bool UPlayerMeleeComponent::TryAttack()
 
 void UPlayerMeleeComponent::ResolveAttack()
 {
-	if (auto* Use=GetOwner()->FindComponentByClass<UPlayerItemUseComponent>(); Use && (Use->HasHeldItem() || Use->IsOpeningBackpack())) return;
+	FGuid Item;
+	if (!CanAttackWithHands(Item) || Item != AttackItem) return;
+	const bool bKnife = Item.IsValid();
 	Aprototype3Character* Character = Cast<Aprototype3Character>(GetOwner());
 	UWorld* World = GetWorld();
 	if (!Character || !World || !Character->HasAuthority() || !Character->IsAlive())
@@ -125,10 +148,10 @@ void UPlayerMeleeComponent::ResolveAttack()
 	const UCameraComponent* Camera = Character->GetFirstPersonCameraComponent();
 	const FVector Start = Camera->GetComponentLocation();
 	const FVector Direction = Camera->GetForwardVector();
-	const float Reach = FMath::Max(AttackReach, 1.0f);
+	const float Reach = FMath::Max(bKnife ? KnifeReach : AttackReach, 1.0f);
 	const float Radius = FMath::Clamp(HitRadius, 0.0f, Reach * 0.5f);
 	const FVector End = Start + Direction * (Reach - Radius);
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(PlayerUnarmedAttack), false, Character);
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(PlayerMeleeAttack), false, Character);
 	FHitResult Hit;
 	// A single blocking hit stops at walls and prevents damaging multiple actors per punch.
 	const bool bHit = Radius > UE_KINDA_SMALL_NUMBER
@@ -138,11 +161,11 @@ void UPlayerMeleeComponent::ResolveAttack()
 	if (bHit && Hit.GetActor())
 	{
 		FCombatImpactDamageEvent Event;
-		Event.Damage = FMath::Max(UnarmedDamage, 0.f);
+		Event.Damage = FMath::Max(bKnife ? KnifeDamage : UnarmedDamage, 0.f);
 		Event.HitInfo = Hit;
 		Event.ShotDirection = Direction;
 		Event.DamageTypeClass = UDamageType::StaticClass();
-		Event.ImpactStrength = FMath::Max(0.f, ImpactStrength);
+		Event.ImpactStrength = FMath::Max(0.f, bKnife ? KnifeImpact : ImpactStrength);
 		const float AppliedDamage = Hit.GetActor()->TakeDamage(Event.Damage, Event, Character->GetController(), Character);
 		OnMeleeHit.Broadcast(Hit, AppliedDamage);
 	}
