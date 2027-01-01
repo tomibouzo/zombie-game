@@ -15,9 +15,9 @@ public:
 	AShelterDoorPiece();
 	virtual void InitializePiece(const UShelterPieceDefinition* InDefinition, const FShelterModule& InModule) override;
 	virtual void SetPreview(bool bValid) override;
-	virtual bool CanInteract(const AActor* Instigator) const override;
-	virtual FText GetInteractionPrompt(const AActor* Instigator) const override;
-	virtual void Interact(AActor* Instigator) override;
+	virtual bool CanInteract(const AActor* InteractingActor) const override;
+	virtual FText GetInteractionPrompt(const AActor* InteractingActor) const override;
+	virtual void Interact(AActor* InteractingActor) override;
 	bool IsOpen() const { return bOpen; }
 
 private:
@@ -38,9 +38,9 @@ class PROTOTYPE3_API AShelterLampPiece : public AShelterPiece, public IInteracta
 public:
 	AShelterLampPiece();
 	virtual void SetPreview(bool bValid) override;
-	virtual bool CanInteract(const AActor* Instigator) const override;
-	virtual FText GetInteractionPrompt(const AActor* Instigator) const override;
-	virtual void Interact(AActor* Instigator) override;
+	virtual bool CanInteract(const AActor* InteractingActor) const override;
+	virtual FText GetInteractionPrompt(const AActor* InteractingActor) const override;
+	virtual void Interact(AActor* InteractingActor) override;
 	bool IsLit() const;
 
 private:
@@ -60,11 +60,13 @@ class PROTOTYPE3_API AShelterChestPiece : public AShelterPiece, public IInteract
 public:
 	AShelterChestPiece();
 	virtual void SetPreview(bool bValid) override;
-	virtual bool CanInteract(const AActor* Instigator) const override;
-	virtual FText GetInteractionPrompt(const AActor* Instigator) const override;
-	virtual void Interact(AActor* Instigator) override;
+	virtual bool CanInteract(const AActor* InteractingActor) const override;
+	virtual FText GetInteractionPrompt(const AActor* InteractingActor) const override;
+	virtual void Interact(AActor* InteractingActor) override;
 	virtual bool CanRemove() const override;
 	FName GetOrCreateStoragePocket(UInventoryComponent& Inventory);
+	FName GetStoragePocket() const { return StoragePocket; }
+	void BindRestoredPocket(UInventoryComponent& Inventory, FName Pocket);
 
 protected:
 	virtual void Destroyed() override;
@@ -92,6 +94,7 @@ class PROTOTYPE3_API AShelterStockPiece : public AShelterPiece
 public:
 	AShelterStockPiece();
 	virtual bool OnPlaced() override;
+	ADroppedItem* GetStockItem() const { return WorldItem.Get(); }
 	virtual void SetPreview(bool bValid) override;
 
 protected:

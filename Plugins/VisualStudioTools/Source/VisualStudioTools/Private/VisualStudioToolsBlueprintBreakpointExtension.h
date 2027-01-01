@@ -29,6 +29,7 @@ public:
 private:
 	FOnNodeMenuExtensionHookRequestDelegate OnNodeMenuExtensionHookRequestDelegate;
 
+#if WITH_VISUALSTUDIO_DTE
 	TSharedRef<FExtender> HandleOnExtendGraphEditorContextMenu(
 		const TSharedRef<FUICommandList> CommandList,
 		const UEdGraph* Graph,
@@ -61,4 +62,5 @@ private:
 
 	bool GetFunctionDefinitionLocation(const FString& FunctionSymbolName, const FString& FunctionModuleName, FString& SourceFilePath, uint32& SourceLineNumber);
 #endif
+#endif // WITH_VISUALSTUDIO_DTE
 };

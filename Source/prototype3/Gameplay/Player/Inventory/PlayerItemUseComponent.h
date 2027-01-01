@@ -108,6 +108,7 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Tick) override;
 private:
+	friend class UZoneTravelComponent;
 	FName OpenChestPocket;
 	UPROPERTY(Transient) TObjectPtr<UPlayerVitalsComponent> Vitals;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> HeldVisual;

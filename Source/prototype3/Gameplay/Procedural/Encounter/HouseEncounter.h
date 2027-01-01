@@ -60,6 +60,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Encounter") bool ChooseNextSection(FName Choice);
 	/** Polling also catches crossings when overlap events are not generated. Only the assigned player counts. */
 	bool CheckExit();
+	bool ReturnToSpawn();
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void Destroyed() override;
 protected:

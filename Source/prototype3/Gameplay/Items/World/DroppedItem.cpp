@@ -162,15 +162,20 @@ bool ADroppedItem::GetWorldHalfExtent(const UItemDefinition* Definition, FVector
 ADroppedItem* ADroppedItem::SpawnWorldItem(UWorld* World, const FInventoryItemProfile& Profile, const FTransform& Transform)
 {
 	if (!World || Profile.Id.IsNone() || !Profile.Definition || !Profile.Definition->IsValidDefinition()) return nullptr;
-	const FItemInstance NewItem = FItemInstance::Create(Profile.Definition);
+	return RestoreWorldItem(World, FItemInstance::Create(Profile.Definition), Profile.Id, Transform);
+}
+
+ADroppedItem* ADroppedItem::RestoreWorldItem(UWorld* World, const FItemInstance& NewItem, FName ProfileId, const FTransform& Transform)
+{
+	if (!World || ProfileId.IsNone() || !NewItem.IsValid()) return nullptr;
 	if (!HasWorldRepresentation(NewItem)) return nullptr;
 	auto* Dropped = World->SpawnActorDeferred<ADroppedItem>(StaticClass(), Transform,
 		nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!Dropped) return nullptr;
-	if (!Dropped->Initialize(NewItem, Profile.Id)) { Dropped->Destroy(); return nullptr; }
+	if (!Dropped->Initialize(NewItem, ProfileId)) { Dropped->Destroy(); return nullptr; }
 	Dropped->FinishSpawning(Transform);
 	if (!IsValid(Dropped)) return nullptr;
-	Dropped->Body->SetMassOverrideInKg(NAME_None, FMath::Max(.01f, Profile.Definition->MassKg));
+	Dropped->Body->SetMassOverrideInKg(NAME_None, FMath::Max(.01f, NewItem.Definition->MassKg));
 	Dropped->Body->SetSimulatePhysics(true);
 	if (!Dropped->Body->IsSimulatingPhysics()) { Dropped->Destroy(); return nullptr; }
 	return Dropped;
@@ -238,21 +243,21 @@ ADroppedItem* ADroppedItem::DropFromInventory(UInventoryComponent* Inventory, FG
 	return Dropped;
 }
 
-bool ADroppedItem::CanInteract(const AActor* Instigator) const
+bool ADroppedItem::CanInteract(const AActor* InteractingActor) const
 {
-	return CanInteract(Cast<APawn>(Instigator));
+	return CanInteract(Cast<APawn>(InteractingActor));
 }
 
-FText ADroppedItem::GetInteractionPrompt(const AActor* Instigator) const
+FText ADroppedItem::GetInteractionPrompt(const AActor* InteractingActor) const
 {
 	return Item.IsValid()
 		? FText::Format(NSLOCTEXT("Interaction", "Pickup", "Pick up {0}"), Item.Definition->DisplayName)
 		: FText::GetEmpty();
 }
 
-void ADroppedItem::Interact(AActor* Instigator)
+void ADroppedItem::Interact(AActor* InteractingActor)
 {
-	if (auto* Use = Instigator ? Instigator->FindComponentByClass<UPlayerItemUseComponent>() : nullptr)
+	if (auto* Use = InteractingActor ? InteractingActor->FindComponentByClass<UPlayerItemUseComponent>() : nullptr)
 		Use->PickUpToHands(this, true);
 }
 

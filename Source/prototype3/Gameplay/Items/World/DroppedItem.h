@@ -31,13 +31,14 @@ public:
 	static bool HasWorldRepresentation(const FItemInstance& Item);
 	/** Creates one NEW world-owned instance; never copies an existing inventory identity. */
 	static ADroppedItem* SpawnWorldItem(UWorld* World, const FInventoryItemProfile& Profile, const FTransform& Transform);
+	static ADroppedItem* RestoreWorldItem(UWorld* World, const FItemInstance& Item, FName ProfileId, const FTransform& Transform);
 	static bool GetWorldHalfExtent(const UItemDefinition* Definition, FVector& OutExtent);
 	bool WouldMoveAtFeet(APawn* Player) const;
 	static TArray<TWeakObjectPtr<ADroppedItem>> FindNearby(APawn* Player);
 	bool CanInteract(const APawn* Player) const;
-	virtual bool CanInteract(const AActor* Instigator) const override;
-	virtual FText GetInteractionPrompt(const AActor* Instigator) const override;
-	virtual void Interact(AActor* Instigator) override;
+	virtual bool CanInteract(const AActor* InteractingActor) const override;
+	virtual FText GetInteractionPrompt(const AActor* InteractingActor) const override;
+	virtual void Interact(AActor* InteractingActor) override;
 	EInventoryResult PickUp(UInventoryComponent* Inventory, APawn* Player, FName Pocket, FVector2D Position, double Angle);
 	/** Reserve a floor transfer while another ownership change commits. */
 	EInventoryResult StagePickUp(UInventoryComponent* Inventory, APawn* Player, FName Pocket, FVector2D Position, double Angle);
@@ -60,6 +61,7 @@ protected:
 	float CleanupZ = -10000.f;
 
 private:
+	friend class UZoneTravelComponent;
 	UPROPERTY(VisibleAnywhere, Category="Item|World")
 	TObjectPtr<UBoxComponent> Body;
 	UPROPERTY(VisibleAnywhere, Category="Item|World")

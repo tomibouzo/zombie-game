@@ -77,6 +77,15 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Player|Vitals")
 	FPlayerDiedDelegate OnDeath;
 
+	void RestoreVitals(float Health, float Stamina, bool bExhausted)
+	{
+		CurrentHealth = FMath::Clamp(Health, 0.f, MaxHealth);
+		CurrentStamina = FMath::Clamp(Stamina, 0.f, MaxStamina);
+		bStaminaExhausted = bExhausted;
+		BroadcastHealthChanged();
+		BroadcastStaminaChanged();
+	}
+
 private:
 	void BroadcastHealthChanged();
 	void BroadcastStaminaChanged();

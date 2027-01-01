@@ -34,6 +34,7 @@
 #include "Styling/CoreStyle.h"
 #include "UI/Pause/SPauseMenu.h"
 #include "Gameplay/Procedural/Encounter/HouseEncounter.h"
+#include "Gameplay/Travel/ZoneTravelComponent.h"
 #include "Widgets/Input/SButton.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Framework/Application/IInputProcessor.h"
@@ -142,6 +143,8 @@ UInputAction* Aprototype3PlayerController::GetSecondaryAction()
 void Aprototype3PlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	if (IsLocalController() && GetWorld()->GetMapName().EndsWith(TEXT("Lvl_Shelter")))
+		NewObject<UZoneTravelComponent>(this)->RegisterComponent();
 	if (IsLocalPlayerController() && FSlateApplication::IsInitialized())
 	{
 		InterfaceInputProcessor = MakeShared<FGameInterfaceInputProcessor>(this);
@@ -569,10 +572,22 @@ void Aprototype3PlayerController::EndPlay(const EEndPlayReason::Type EndPlayReas
 	Super::EndPlay(EndPlayReason);
 }
 
+void Aprototype3PlayerController::Destroyed()
+{
+	// Closing the game removes the player before the world reports its shutdown. Save while the pawn still exists.
+	if (auto* Travel = FindComponentByClass<UZoneTravelComponent>()) Travel->SaveOnExit();
+	Super::Destroyed();
+}
+
 void Aprototype3PlayerController::ShowHouseExitChoice(AHouseEncounter* Encounter)
 {
 	if (!IsValid(Encounter) || Encounter->State != EHouseEncounterState::Choosing || !IsLocalController()
 		|| HouseExitMenu.IsValid() || !GetWorld() || !GetWorld()->GetGameViewport()) return;
+	if (auto* Travel = FindComponentByClass<UZoneTravelComponent>())
+	{
+		Travel->ShowDestinations();
+		return;
+	}
 	ClosePauseMenu();
 	CloseInventoryDemo();
 	if (BuildComponent) BuildComponent->Close();
@@ -634,6 +649,7 @@ void Aprototype3PlayerController::ShowHouseGenerationStatus(AHouseEncounter* Enc
 {
 	if (!IsValid(Encounter) || !IsLocalController() || !GetWorld() || !GetWorld()->GetGameViewport()
 		|| (Encounter->State != EHouseEncounterState::Preparing && Encounter->State != EHouseEncounterState::Failed)) return;
+	if (FindComponentByClass<UZoneTravelComponent>()) return;
 	if (GenerationEncounter.Get() == Encounter && HouseExitMenu.IsValid()) return;
 	if (HouseExitMenu.IsValid()) return;
 	ClosePauseMenu();
