@@ -192,6 +192,24 @@ bool FItemSpawnerMenuTest::RunTest(const FString&)
 	Spawner->Filter(TEXT("mag")); Spawner->Drop(Spawner->GetShown()[0]); Spawner->Drop(Spawner->GetShown()[0]);
 	Capture(TEXT("items-filter.png"));
 	TestEqual(TEXT("Two magazines lie within the player's reach"), ADroppedItem::FindNearby(Player).Num(), 2);
+
+	// Guns too large for the backpack still drop, and go from the floor into the hands.
+	auto* Use = Player->FindComponentByClass<UPlayerItemUseComponent>();
+	auto* Settings = GetMutableDefault<UInventoryInputSettings>();
+	TGuardValue<bool> ReplaceSetting(Settings->bAllowItemReplace, true);
+	const TArray<UItemDefinition*> Items = DebugItemDrop::FindItems();
+	for (const FName Id : { FName(TEXT("M4")), FName(TEXT("PumpShotgun")) })
+	{
+		const FString Name = Id.ToString();
+		auto* const* Gun = Items.FindByPredicate([Id](const UItemDefinition* D) { return D->ItemId == Id; });
+		FString Error;
+		auto* Dropped = Gun ? DebugItemDrop::Drop(*Gun, Player, Error) : nullptr;
+		if (!TestNotNull(*(Name + TEXT(" drops ") + Error), Dropped)) continue;
+		const FGuid Instance = Dropped->GetItem().InstanceId;
+		FVector2D Space;
+		TestTrue(*(Name + TEXT(" goes into the hands")), Use->PickUpToHands(Dropped, false) && Use->GetHeldId() == Instance);
+		TestFalse(*(Name + TEXT(" does not fit the backpack")), Use->Inventory->FindSpace(Instance, TEXT("Backpack"), Space));
+	}
 	Menu->Search(TEXT("spawn item"));
 	TestTrue(TEXT("The settings search finds the list"), !Menu->FindSettings(TEXT("spawn item")).IsEmpty());
 	return true;

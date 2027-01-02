@@ -176,11 +176,31 @@ bool SInventoryPanel::SourceAvailable() const
 		&& (!ItemUse.IsValid() || ItemUse->CanAccess(Entry.PocketId));
 }
 
+bool SInventoryPanel::IsTooLarge(const FInventoryItemProfile& Profile) const
+{
+	for (const auto& View : DisplayPockets()) if (!Profile.IsTooLongFor(View.Pocket.Size)) return false;
+	return true;
+}
+
+FString SInventoryPanel::DescribePending(EInventoryResult Result) const
+{
+	FInventoryItemProfile Profile;
+	return Result != EInventoryResult::Success && Inventory.IsValid() && Inventory->GetProfile(Pending.ProfileId, Profile) && IsTooLarge(Profile)
+		? FString(TEXT("Too large to store. Carry it in your hands")) : Describe(Result);
+}
+
 bool SInventoryPanel::IsWorldDrop() const
 {
 	if (!bDragging || !SourceAvailable() || !Inventory.IsValid() || !InventoryGeometry::IsFinite(PreviewCenter())) return false;
 	FInventoryItemProfile Profile;
 	if (!Inventory->GetProfile(Pending.ProfileId, Profile)) return false;
+	// A gun this long would touch a grid wherever it is held, so only the cursor counts.
+	if (IsTooLarge(Profile))
+	{
+		for (const auto& View : DisplayPockets())
+			if (InRect(PreviewCenter() - View.Origin, 0, 0, View.Pocket.Size.X, View.Pocket.Size.Y)) return false;
+		return true;
+	}
 	// Clear every displayed storage container. Floor list and surrounding panel are drop space.
 	const auto Parts = Profile.GetTransformedParts(PreviewCenter(), PreviewAngle);
 	for (const auto& View : DisplayPockets())
@@ -354,7 +374,7 @@ void SInventoryPanel::CommitGesture()
 			if (Result == EInventoryResult::Success && bWasHeld) ItemUse->ClearHeld();
 		}
 	}
-	Status = Result == EInventoryResult::Success ? TEXT("Item placed.") : Describe(Result) + TEXT(". Placement cancelled.");
+	Status = Result == EInventoryResult::Success ? TEXT("Item placed.") : DescribePending(Result) + TEXT(". Placement cancelled.");
 	CancelGesture();
 	RefreshFloor();
 }
@@ -683,15 +703,20 @@ int32 SInventoryPanel::OnPaint(const FPaintArgs&, const FGeometry& G, const FSla
 		FSlateDrawElement::MakeText(Out, Layer++, G.ToPaintGeometry(FVector2D(1, 1), FSlateLayoutTransform(Pos)),
 			Value, FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), Size), ESlateDrawEffect::None, Color);
 	};
-	auto Shape = [&](const FInventoryItemProfile& Profile, FVector2D Center, double Angle, FLinearColor Color)
+	auto Shape = [&](const FInventoryItemProfile& Profile, FVector2D Center, double Angle, FLinearColor Color, FVector2D Room = FVector2D::ZeroVector)
 	{
 		TArray<FSlateVertex> Vertices;
 		TArray<SlateIndex> Indices;
+		// Where nothing is measured, a long gun is drawn smaller to stay inside its box.
+		double Scale = 1;
+		if (!Room.IsZero())
+			for (const auto& Part : Profile.GetTransformedParts(FVector2D::ZeroVector, Angle)) for (const FVector2D& P : Part.Vertices)
+				Scale = FMath::Min3(Scale, Room.X * .5 / FMath::Max(1., FMath::Abs(P.X)), Room.Y * .5 / FMath::Max(1., FMath::Abs(P.Y)));
 		for (const auto& Part : Profile.GetTransformedParts(Center, Angle))
 		{
 			const int32 FirstVertex = Vertices.Num();
 			for (FVector2D P : Part.Vertices)
-				Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(G.GetAccumulatedRenderTransform(), FVector2f(P), FVector2f::ZeroVector, Color.ToFColor(true)));
+				Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(G.GetAccumulatedRenderTransform(), FVector2f(Center + (P - Center) * Scale), FVector2f::ZeroVector, Color.ToFColor(true)));
 			for (int32 I = 1; I + 1 < Part.Vertices.Num(); ++I)
 			{
 				Indices.Add(static_cast<SlateIndex>(FirstVertex));
@@ -850,16 +875,16 @@ int32 SInventoryPanel::OnPaint(const FPaintArgs&, const FGeometry& G, const FSla
 				for (const auto& View : Pockets) if (View.Pocket.Id == Request.Pocket)
 					Shape(Profile, View.Origin + Request.Position, Request.Angle, Shade);
 			if (Request.FloorItem.IsValid())
-				Shape(Profile, FloorOrigin() + FVector2D(130, FloorSize().Y - 70), Source.AngleDegrees, Shade);
+				Shape(Profile, FloorOrigin() + FVector2D(130, FloorSize().Y - 70), Source.AngleDegrees, Shade, FVector2D(236,110));
 			if (Request.Kind == EInventoryArrangement::Drop || Request.Kind == EInventoryArrangement::FloorDrop)
 			{
 				Box(FloorOrigin() + FVector2D(0, FloorSize().Y - 130), FVector2D(248,130), FLinearColor(.05f,.07f,.09f,.95f));
-				Shape(Profile, FloorOrigin() + FVector2D(130, FloorSize().Y - 70), Source.AngleDegrees, Shade);
+				Shape(Profile, FloorOrigin() + FVector2D(130, FloorSize().Y - 70), Source.AngleDegrees, Shade, FVector2D(236,110));
 			}
 			if (Request.Kind == EInventoryArrangement::Take || Request.Kind == EInventoryArrangement::Stow || ItemUse->GetHeldId() == Request.ItemId)
 			{
 				Text(FVector2D(500,440), TEXT("HANDS"), 14, Muted);
-				Shape(Profile, FVector2D(610,570), Source.AngleDegrees, Shade);
+				Shape(Profile, FVector2D(610,570), Source.AngleDegrees, Shade, FVector2D(440,240));
 			}
 		}
 		Text(FVector2D(40, PanelSize().Y - 80), FString::Printf(TEXT("Arranging... %.0f%%"), ItemUse->GetArrangementProgress() * 100), 13, Muted);
@@ -880,7 +905,7 @@ int32 SInventoryPanel::OnPaint(const FPaintArgs&, const FGeometry& G, const FSla
 			// Show the actual rotated silhouette, including the portion outside the storage area.
 			Shape(Profile, PreviewCenter(), PreviewAngle, bValid ? FLinearColor(0.09f, 0.68f, 0.35f) : FLinearColor(0.84f, 0.12f, 0.12f));
 		}
-		Text(FVector2D(40, PanelSize().Y - 50), (bMerge ? FString(TEXT("Add to this sack")) : bDrop ? FString(TEXT("Drop at your feet")) : Describe(Result)) + FString::Printf(TEXT("  |  %.1f degrees"), PreviewAngle), 14,
+		Text(FVector2D(40, PanelSize().Y - 50), (bMerge ? FString(TEXT("Add to this sack")) : bDrop ? FString(TEXT("Drop at your feet")) : DescribePending(Result)) + FString::Printf(TEXT("  |  %.1f degrees"), PreviewAngle), 14,
 			bValid ? FLinearColor(0.3f, 1, 0.6f) : FLinearColor(1, 0.4f, 0.3f));
 	}
 	else Text(FVector2D(40, PanelSize().Y - 50), Status, 12, Muted);

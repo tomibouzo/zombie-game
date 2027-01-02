@@ -97,6 +97,15 @@ TArray<FInventoryShapePart> FInventoryItemProfile::GetTransformedParts(FVector2D
 	return Parts;
 }
 
+bool FInventoryItemProfile::IsTooLongFor(FVector2D StorageSize) const
+{
+	double Longest = 0;
+	for (const FInventoryShapePart& Part : ShapeParts) for (const FVector2D& A : Part.Vertices)
+		for (const FInventoryShapePart& Other : ShapeParts) for (const FVector2D& B : Other.Vertices)
+			Longest = FMath::Max(Longest, FVector2D::DistSquared(A, B));
+	return Longest > StorageSize.SizeSquared();
+}
+
 bool FInventoryItemProfile::Contains(FVector2D Point, FVector2D Center, double AngleDegrees) const
 {
 	for (const auto& Part : GetTransformedParts(Center, AngleDegrees)) if (Part.Contains(Point)) return true;

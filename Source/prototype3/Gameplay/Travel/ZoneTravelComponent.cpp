@@ -5,6 +5,7 @@
 #include "Gameplay/Combat/Melee/PlayerMeleeComponent.h"
 #include "Gameplay/Items/World/DroppedItem.h"
 #include "Gameplay/Player/Inventory/InventoryComponent.h"
+#include "Gameplay/Player/Inventory/InventoryTestPile.h"
 #include "Gameplay/Player/Inventory/PlayerItemUseComponent.h"
 #include "Gameplay/Player/Vitals/PlayerVitalsComponent.h"
 #include "Gameplay/Shelter/Build/ShelterBuildArea.h"
@@ -219,6 +220,7 @@ void UZoneTravelComponent::OpenSlot(int32 Index, bool bLoad)
 		ShowSlots(INDEX_NONE, TEXT("Could not create the save. Check available disk space."));
 		return;
 	}
+	if (!bLoad && AInventoryTestPile::StartsWithGuns()) AInventoryTestPile::DropLargeGuns(PC->GetPawn());
 	CloseMenu();
 }
 

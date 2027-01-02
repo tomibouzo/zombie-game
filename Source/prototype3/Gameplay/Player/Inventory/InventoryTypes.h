@@ -42,6 +42,8 @@ struct PROTOTYPE3_API FInventoryItemProfile
 	bool bProvisional = true;
 	bool IsValid() const;
 	TArray<FInventoryShapePart> GetTransformedParts(FVector2D Center, double AngleDegrees) const;
+	/** Longer than the storage's diagonal, so it cannot fit at any angle, even when the storage is empty. */
+	bool IsTooLongFor(FVector2D StorageSize) const;
 	bool Contains(FVector2D Point, FVector2D Center, double AngleDegrees) const;
 };
 

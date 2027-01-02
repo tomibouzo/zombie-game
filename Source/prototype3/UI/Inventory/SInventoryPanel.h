@@ -68,6 +68,9 @@ private:
 	void RefreshFloor();
 	bool BeginFloorDrag();
 	bool BeginHeldDrag(FKey Key, double Now);
+	/** Too long for every storage on screen, so it can only be carried in the hands. */
+	bool IsTooLarge(const FInventoryItemProfile& Profile) const;
+	FString DescribePending(EInventoryResult Result) const;
 	bool IsWorldDrop() const;
 	bool SourceAvailable() const;
 	TWeakObjectPtr<UPlayerItemUseComponent> ItemUse;

@@ -44,6 +44,8 @@ struct FZoneTravelTestAccess
 	}
 	static void UseSlot(UZoneTravelComponent* Travel, int32 Slot) { Travel->Slot = Slot; }
 	static bool Save(UZoneTravelComponent* Travel) { return Travel->Save(); }
+	static UZoneSave* Capture(UZoneTravelComponent* Travel) { return Travel->Capture(); }
+	static bool Restore(UZoneTravelComponent* Travel, const UZoneSave& Data) { return Travel->Restore(Data); }
 	static bool Load(UZoneTravelComponent* Travel, int32 Slot)
 	{
 		auto* Data = Cast<UZoneSave>(UGameplayStatics::LoadGameFromSlot(Travel->ReadableSlot(Slot), 0));
@@ -315,6 +317,46 @@ bool FZoneRestoreTest::RunTest(const FString&)
 		Last.PC->Destroy();
 		FFileHelper::LoadFileToArray(Dead, *SlotFile(Prefix));
 		TestTrue(TEXT("Leaving while dead keeps the last living save"), Alive.Num() > 0 && Alive == Dead);
+	}
+	return !HasAnyErrors();
+}
+
+/** Guns were smaller before they had their real size, so older saves hold them where they no longer fit. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZoneLargerItemsTest, "Prototype.Travel.LargerItems",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZoneLargerItemsTest::RunTest(const FString&)
+{
+	for (const bool bHeld : { false, true })
+	{
+		FSession Session(TEXT("AutomationCheck_") + FGuid::NewGuid().ToString(EGuidFormats::Digits));
+		UZoneSave* Data = FZoneTravelTestAccess::Capture(Session.Travel);
+		if (!TestNotNull(TEXT("Saved"), Data)) return false;
+		const int32 Carried = Data->Entries.Num();
+		// As an older save would have it: a rifle, a shotgun and an MP7 on top of other things in the backpack.
+		TMap<FName, FGuid> Guns;
+		for (const FInventoryItemProfile& Profile : InventoryDemo::AmmoProfiles())
+		{
+			if (!Profile.Definition->IsGun()) continue;
+			auto& Entry = Data->Entries.AddDefaulted_GetRef();
+			Entry.Item = FItemInstance::Create(Profile.Definition);
+			Entry.ProfileId = Profile.Id;
+			Entry.PocketId = TEXT("Backpack");
+			Entry.Position = FVector2D(200, 300);
+			Guns.Add(Profile.Definition->ItemId, Entry.Item.InstanceId);
+		}
+		if (bHeld) Data->Held = Guns[TEXT("M4")];
+		if (!TestTrue(TEXT("The older save loads"), FZoneTravelTestAccess::Restore(Session.Travel, *Data))) return false;
+		TSet<FGuid> Floor;
+		for (TActorIterator<ADroppedItem> It(Session.World); It; ++It) Floor.Add(It->GetItem().InstanceId);
+		FInventoryEntry Entry;
+		int32 Found = 0;
+		for (const FInventoryEntry& Saved : Data->Entries)
+			Found += Session.Inventory->GetItem(Saved.Item.InstanceId, Entry) != Floor.Contains(Saved.Item.InstanceId);
+		TestEqual(TEXT("Every item exists exactly once"), Found, Carried + 3);
+		TestTrue(TEXT("The shotgun is on the floor"), Floor.Contains(Guns[TEXT("PumpShotgun")]));
+		TestEqual(TEXT("The M4 is on the floor unless it was held"), Floor.Contains(Guns[TEXT("M4")]), !bHeld);
+		if (bHeld) TestTrue(TEXT("The M4 stays in the hands"), Session.Use->GetHeldId() == Guns[TEXT("M4")]
+			&& Session.Inventory->GetItem(Guns[TEXT("M4")], Entry) && Entry.PocketId == UPlayerItemUseComponent::HandsPocketId());
 	}
 	return !HasAnyErrors();
 }

@@ -179,8 +179,16 @@ magazine in a pocket and one 9 mm box in the backpack.
 **Testing:** the floor pile in `Lvl_FirstPerson` includes every type. In any map, open the console and type
 `GunKit` to drop every gun, magazine, box and round type around the player, or pick single items in Pause >
 Options > Debug. Houses do not contain them yet.
-To start new games with every gun, two of each magazine (one full) and two of each box, create an empty file named
-`Saved/StartWithGuns.txt` in the project folder; delete it to return to the normal start. Git ignores that file.
+To start new games with the pistol, the MP7, two of each magazine (one full) and two of each box, create an empty file
+named `Saved/StartWithGuns.txt` in the project folder; delete it to return to the normal start. Git ignores that file.
+In a new shelter game, the M4 and the pump shotgun then wait on the floor in front of the player.
+
+**Gun sizes:** guns take their real size in storage, where 12 units are 1 cm and the backpack is 35 x 50 cm. The
+pistol and the MP7 (stock pushed in) fit the backpack and chests. The M4 (84 cm) and the pump shotgun (91 cm) fit
+neither, so they are picked up from the floor and only carried in the hands. Taking another item into the hands
+leaves them on the floor; opening the inventory does not. Loose guns on the floor of the base are saved.
+Guns in older saves that no longer fit move to free space, to the hands if they were held, or to the floor next to
+the player. Other items keep their provisional sizes for now.
 
 **Held items:** every item sits in the right hand, in the same simple shape it has on the floor.
 Using a bandage wraps it around the left forearm; food and water are raised towards the mouth.
