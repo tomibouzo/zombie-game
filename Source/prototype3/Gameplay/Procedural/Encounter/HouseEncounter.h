@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "Gameplay/Procedural/HouseLayout.h"
 #include "Gameplay/Procedural/Encounter/HouseEncounterTypes.h"
+#include "Gameplay/Procedural/Encounter/HouseNightPlan.h"
 #include "HouseEncounter.generated.h"
 
 class ACharacter;
@@ -70,6 +71,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<ACharacter> Player;
 	UPROPERTY(Transient) TObjectPtr<UInventoryComponent> Catalog;
 	UPROPERTY(Transient) TArray<TObjectPtr<AActor>> OwnedActors;
+	FHouseNightPlan Night;
 	UPROPERTY(Transient) TSubclassOf<ACharacter> PreparedZombieClass;
 	UPROPERTY(Transient) TObjectPtr<UHouseStyle> PreparedStyle;
 	UPROPERTY(Transient) TObjectPtr<UHouseGenerationPreset> PreparedPreset;

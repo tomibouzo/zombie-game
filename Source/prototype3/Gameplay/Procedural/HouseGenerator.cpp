@@ -370,10 +370,40 @@ void AHouseGenerator::BuildGeometry()
 			(S.Household.Profile == EHouseholdProfile::None ? FString() : TEXT(" / ") + StaticEnum<EHouseFurnitureStyle>()->GetDisplayNameTextByValue(static_cast<int64>(S.Household.FurnitureStyle)).ToString()),
 			FVector(Item.Center.X, Item.Center.Y, Rule.Size.Z + 2), FColor(10, 20, 35));
 	}
+	SetRoofHoles({});
+}
+
+void AHouseGenerator::SetRoofHoles(const TArray<FBox2D>& Holes)
+{
+	const FHouseGenerationSettings& S = GeneratedSettings;
+	Roof->ClearInstances();
 	const FIntPoint Actual = FHouseSizing::Footprint(S, Layout);
-	AddBox(Roof, FVector(Actual.X * S.CellSize * 0.5f, Actual.Y * S.CellSize * 0.5f,
-		S.WallHeight + S.SlabThickness * 0.5f),
-		FVector(Actual.X * S.CellSize + S.WallThickness, Actual.Y * S.CellSize + S.WallThickness, S.SlabThickness));
+	const double Overhang = S.WallThickness * .5;
+	const FBox2D Whole(FVector2D(-Overhang), FVector2D(Actual.X * S.CellSize + Overhang, Actual.Y * S.CellSize + Overhang));
+	// Cut the roof into rows at each hole's edges, then leave the holes out of each row.
+	TArray<double> Edges = {Whole.Min.Y, Whole.Max.Y};
+	for (const FBox2D& Hole : Holes) Edges.Append({Hole.Min.Y, Hole.Max.Y});
+	Edges.Sort();
+	for (int32 Row = 1; Row < Edges.Num(); ++Row)
+	{
+		const double Bottom = Edges[Row - 1], Top = Edges[Row];
+		if (Top - Bottom <= UE_KINDA_SMALL_NUMBER) continue;
+		TArray<FBox2D> Open = Holes.FilterByPredicate([&](const FBox2D& Hole)
+			{ return Hole.Min.Y < (Bottom + Top) * .5 && Hole.Max.Y > (Bottom + Top) * .5; });
+		Open.Sort([](const FBox2D& A, const FBox2D& B) { return A.Min.X < B.Min.X; });
+		auto Slab = [&](double Left, double Right)
+		{
+			AddBox(Roof, FVector((Left + Right) * .5, (Bottom + Top) * .5, S.WallHeight + S.SlabThickness * .5),
+				FVector(Right - Left, Top - Bottom, S.SlabThickness));
+		};
+		double Cursor = Whole.Min.X;
+		for (const FBox2D& Hole : Open)
+		{
+			Slab(Cursor, Hole.Min.X);
+			Cursor = FMath::Max(Cursor, Hole.Max.X);
+		}
+		Slab(Cursor, Whole.Max.X);
+	}
 }
 
 void AHouseGenerator::DrawLayoutDebug()

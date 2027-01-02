@@ -12,6 +12,7 @@ public class prototype3 : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"DeveloperSettings",
 			"InputCore",
 			"EnhancedInput",
 			"GameplayTags",

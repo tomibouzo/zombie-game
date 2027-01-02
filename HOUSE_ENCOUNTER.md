@@ -8,11 +8,25 @@ The original House Builder and First Person maps are unchanged.
 The map starts the existing first-person character on a staging platform, generates
 a furnished house with the existing builder, builds runtime navigation, then places
 the player just inside the south entrance facing inward. Walk back through that
-door to leave. A small landing supports the exit. Room lights and an EXIT label
+door to leave. A small landing supports the exit. Lamps, roof holes and an EXIT label
 are supplied at runtime. The inventory test pile and damage spikes are disabled
 for this map; the existing starting inventory and controls remain available.
 
 ## Settings
+
+### Night lighting
+
+**Project Settings > Game > Night Lighting** holds the shared night look for every map
+except the unused `Variant_` templates. It is applied when Play begins, so maps stay
+bright while editing. Moonlight comes from one direction everywhere and the picture
+brightness is fixed, so dark areas stay dark. Moon, sky and brightness changes show
+during Play; lamp and roof changes apply to the next generated building.
+
+Every room has a roof lamp, and desks and bedside tables have desk lamps. By default
+about a third work; most working lamps flicker. Most flickering lamps are on and cut
+out at random, and a few are off and flash on. A room with no dependable lamp and no
+window facing the moon gets a hole in its roof. The same house seed gives the same
+lamps and holes. **Indoor Lamps** and **Roof Holes** switch each part off.
 
 ### Generation presets
 
@@ -555,6 +569,8 @@ packaged builds. No assistant Play session was run; user Play testing is pending
   required furniture, connection restrictions and initial spawn permissions.
 - `Gameplay/Procedural/Encounter/HouseEncounter.*`: lifecycle, transactional spawning,
   lighting, entrance crossing and terminal decision.
+- `Core/Lighting/NightLighting*`: shared night settings and their use in each map.
+- `HouseNightPlan.*`, `HouseLamp.*`: which lamps work, where the roof opens, and flicker.
 - `HouseEncounterPlacement.*`: occupied geometry, floor support, Recast routes,
   capsule sweeps and deterministic selection.
 - `HouseEncounterSupport.*`: visible NPC stand-in and map-local navigation classes.
