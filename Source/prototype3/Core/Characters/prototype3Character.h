@@ -201,6 +201,7 @@ protected:
 	/** Called from Input Actions for movement input */
 	friend class FBackpackModesTest;
 	friend class FLocomotionIntentTest;
+	friend class FGunHandlingTest;
 	void MoveInput(const FInputActionValue& Value);
 
 	/** Called from Input Actions for looking input */

@@ -2,12 +2,15 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/Characters/prototype3Character.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -448,6 +451,125 @@ bool FPlayerGunsTest::RunTest(const FString&)
 		TestTrue(Name + TEXT("put back"), Weapon.StartReload());
 		Range.Run(3.f);
 		TestEqual(Name + TEXT("loaded again"), Weapon.GetLoadedRounds(), Gun.Capacity);
+	}
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGunHandlingTest, "Prototype.Combat.GunHandling",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FGunHandlingTest::RunTest(const FString&)
+{
+	// The game plays the compressed clips, which can differ from the originals that are used until they are ready.
+	for (const TCHAR* Gun : { TEXT("Pistol"), TEXT("MP7"), TEXT("M4"), TEXT("PumpShotgun") })
+		for (const TCHAR* Name : { TEXT("Hold"), TEXT("Sprint"), TEXT("Draw"), TEXT("Fire") })
+		{
+			if (FName(Gun) == TEXT("Pistol") && (FName(Name) == TEXT("Hold") || FName(Name) == TEXT("Fire"))) continue;
+			const FString Asset = FString::Printf(TEXT("AS_%s_%s"), Gun, Name);
+			auto* Clip = LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("/Game/Weapons/%s/Anims/%s.%s"), Gun, *Asset, *Asset));
+			if (!TestNotNull(*Asset, Clip)) return false;
+			Clip->CacheDerivedDataForCurrentPlatform();
+			TestTrue(Asset + TEXT(" is compressed"), Clip->IsCompressedDataValid());
+		}
+
+	FWeaponRange Range;
+	if (!TestTrue(TEXT("Player ready"), Range.Player && Range.Weapon && Range.Use && Range.Use->Inventory)) return false;
+	auto& Weapon = *Range.Weapon;
+	auto& Player = *Range.Player;
+	auto* const Hands = Player.GetFirstPersonMesh();
+	// A floor to walk, run and sprint on.
+	auto* Floor = Range.World->SpawnActor<AStaticMeshActor>(FVector(0, 0, 80), FRotator::ZeroRotator);
+	Floor->SetMobility(EComponentMobility::Movable);
+	Floor->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Floor->SetActorScale3D(FVector(500, 500, .2));
+	Player.GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	Range.Run(1.f);
+	// Barrel direction in degrees right of and above the centre of the view.
+	auto Barrel = [&]
+	{
+		FMinimalViewInfo View;
+		Player.GetFirstPersonCameraComponent()->GetCameraView(0, View);
+		FVector Along = Hands->GetSocketTransform(TEXT("HandGrip_R")).GetUnitAxis(EAxis::Y);
+		for (const UStaticMeshComponent* Part : FPlayerWeaponTestAccess::Parts(Weapon))
+			if (Part->GetName().StartsWith(TEXT("Barrel")) && Part->FirstPersonPrimitiveType == EFirstPersonPrimitiveType::FirstPerson) Along = Part->GetUpVector();
+		if (FPlayerWeaponTestAccess::Gun(Weapon)->IsVisible()) Along = FPlayerWeaponTestAccess::Gun(Weapon)->GetSocketTransform(TEXT("Muzzle")).GetUnitAxis(EAxis::X);
+		Along = View.Rotation.UnrotateVector(Along);
+		if (Along.X < 0) Along *= -1;
+		return FVector2D(FMath::RadiansToDegrees(FMath::Atan2(Along.Y, Along.X)), FMath::RadiansToDegrees(FMath::Atan2(Along.Z, Along.X)));
+	};
+	// Movement input needs a local player, which this world has not, so the pace is set directly.
+	auto Move = [&](float Seconds) { for (float Time = 0; Time < Seconds; Time += 1.f / 60) { Player.DoMove(0, 1); Player.GetCharacterMovement()->Velocity = FVector(350, 0, 0); Range.Run(1.f / 60); } };
+	for (const TCHAR* Id : { TEXT("Pistol"), TEXT("MP7"), TEXT("M4"), TEXT("PumpShotgun") })
+	{
+		const FString Name = FString(Id) + TEXT(": ");
+		FGuid Gun = Range.Find(Id);
+		if (!Gun.IsValid()) Gun = Range.Add(Id, UPlayerItemUseComponent::HandsPocketId());
+		if (!TestTrue(Name + TEXT("taken"), Range.Take(Gun))) return false;
+		const FGunStats Stats = Range.Get(Gun).Item.Definition->Gun;
+		auto Ready = [&](const TCHAR* When)
+		{
+			const FVector2D Way = Barrel();
+			TestTrue(Name + FString::Printf(TEXT("points ahead %s (%.1f right, %.1f up)"), When, Way.X, Way.Y), FMath::Abs(Way.X) < 2 && FMath::Abs(Way.Y) < 2);
+		};
+		Range.Run(1.5f);
+		Ready(TEXT("standing"));
+		TestEqual(Name + TEXT("standing spread"), Weapon.GetSpread(), Stats.HipSpread, .01f);
+
+		// Aimed: the barrel and the front sight are on the centre of the view at every view angle.
+		Weapon.SetAiming(true);
+		for (const float Pitch : { -60.f, -30.f, 0.f, 45.f })
+		{
+			Range.Look(Pitch);
+			Range.Run(.8f);
+			const FVector2D Way = Barrel();
+			TestTrue(Name + FString::Printf(TEXT("aimed at pitch %.0f (%.2f right, %.2f up)"), Pitch, Way.X, Way.Y), Way.GetAbsMax() < .5f);
+			for (const UStaticMeshComponent* Part : FPlayerWeaponTestAccess::Parts(Weapon))
+				if (Part->FirstPersonPrimitiveType == EFirstPersonPrimitiveType::FirstPerson && (Part->GetName().StartsWith(TEXT("FrontSight")) || Part->GetName().StartsWith(TEXT("Bead"))))
+				{
+					const FVector Top = Range.Seen(Part->GetComponentTransform().TransformPosition(FVector(0, 0, 50)));
+					TestTrue(Name + FString::Printf(TEXT("front sight at pitch %.0f (%.2f right, %.2f up)"), Pitch, Top.Y, Top.Z), FMath::Abs(Top.Y) < .3f && FMath::Abs(Top.Z) < .3f);
+				}
+		}
+		Range.Look(0);
+		TestEqual(Name + TEXT("aimed spread"), Weapon.GetSpread(), Stats.AimSpread, .01f);
+		TestTrue(Name + TEXT("aimed shot"), Weapon.TryFire());
+		TestEqual(Name + TEXT("an aimed shot widens a little"), Weapon.GetSpread(), Stats.AimSpread + Stats.SpreadPerShot * Stats.AimedShotSpread, .01f);
+		Weapon.SetAiming(false);
+		Range.Look(0);
+		Range.Run(2.5f);
+		TestEqual(Name + TEXT("recovered"), Weapon.GetSpread(), Stats.HipSpread, .01f);
+		TestTrue(Name + TEXT("shot from the hip"), Weapon.TryFire());
+		TestEqual(Name + TEXT("a shot widens the cone"), Weapon.GetSpread(), Stats.HipSpread + FMath::Min(Stats.SpreadPerShot, Stats.MaxShotSpread), .01f);
+		Range.Look(0);
+		Range.Run(2.5f);
+		Ready(TEXT("after shots"));
+
+		Move(.6f);
+		Ready(TEXT("walking"));
+		const float Walking = Weapon.GetSpread();
+		TestEqual(Name + TEXT("walking spread"), Walking, Stats.HipSpread + Stats.MovingSpread, .01f);
+		Player.DoStartRun();
+		Move(.8f);
+		TestTrue(Name + TEXT("running"), Player.IsRunning());
+		Ready(TEXT("running"));
+		TestTrue(Name + TEXT("running spreads more than walking"), Weapon.GetSpread() > Walking + .5f);
+		Player.DoEndRun();
+		Player.DoStartSprint();
+		Move(.8f);
+		TestTrue(Name + TEXT("sprinting"), Player.IsSprinting());
+		TestTrue(Name + TEXT("lowered while sprinting"), Barrel().GetAbsMax() > 10);
+		const int32 Loaded = Weapon.GetLoadedRounds();
+		Weapon.SetTrigger(true);
+		Move(.5f);
+		Weapon.SetTrigger(false);
+		TestEqual(Name + TEXT("no shots while sprinting"), Weapon.GetLoadedRounds(), Loaded);
+		Player.DoEndSprint();
+		TestFalse(Name + TEXT("not ready at once"), Weapon.TryFire());
+		Move(.5f);
+		Ready(TEXT("after a sprint"));
+		TestTrue(Name + TEXT("fires again"), Weapon.TryFire());
+		Player.DoMove(0, 0);
+		Range.Look(0);
+		Range.Run(1.f);
 	}
 	return !HasAnyErrors();
 }

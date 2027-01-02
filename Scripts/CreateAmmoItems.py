@@ -32,13 +32,13 @@ MAGAZINES = [
 GUNS = [
     ("MP7", "MP7", "A small machine gun. Fires very fast; each bullet is weak.", 1.9, "MP7Magazine", dict(
         damage=14, impact=12, automatic=True, fire_interval=.075, reload_seconds=2.2, hip_spread=3, moving_spread=1.5,
-        aim_spread=.7, recoil_pitch=.35, aim_seconds=.2, aim_zoom=20, loudness=3.6, sound_pitch=1.6)),
+        running_spread=4, spread_per_shot=.3, max_shot_spread=5, spread_recovery=8, aim_spread=.3, recoil_pitch=.35, aim_seconds=.2, aim_zoom=20, loudness=3.6, sound_pitch=1.6)),
     ("M4", "M4", "An automatic rifle. Every shot hits hard and carries far.", 3.0, "M4Magazine", dict(
         damage=35, impact=30, automatic=True, fire_interval=.11, reload_seconds=2.5, range=9000, hip_spread=3.5, moving_spread=2.5,
-        aim_spread=.2, recoil_pitch=.75, aim_seconds=.26, aim_zoom=28, loudness=5.7, sound_pitch=1.0)),
+        running_spread=6, spread_per_shot=.6, max_shot_spread=6, spread_recovery=8, aim_spread=.2, recoil_pitch=.75, aim_seconds=.26, aim_zoom=28, loudness=5.7, sound_pitch=1.0)),
     ("PumpShotgun", "Pump shotgun", "Loaded one shell at a time. Devastating up close, useless far away.", 3.2, None, dict(
-        damage=12, impact=10, pellets=8, fire_interval=.9, reload_seconds=.6, range=3000, hip_spread=4.5, moving_spread=1,
-        aim_spread=3, recoil_pitch=3.2, aim_seconds=.26, aim_zoom=14, loudness=5.7, sound_pitch=.75)),
+        damage=12, impact=10, pellets=8, fire_interval=.9, reload_seconds=.6, range=3000, hip_spread=4.5, moving_spread=1.5,
+        running_spread=3.5, spread_per_shot=1.5, max_shot_spread=3, spread_recovery=3, aim_spread=3, recoil_pitch=3.2, aim_seconds=.26, aim_zoom=14, loudness=5.7, sound_pitch=.75)),
 ]
 
 
