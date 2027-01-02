@@ -7,10 +7,25 @@
 
 class UPlayerItemUseComponent;
 class UItemUseSettings;
+class SEditableTextBox;
+class SScrollBox;
 class SWidgetSwitcher;
 class Aprototype3Character;
 
 enum class EOptionsCategory : uint8 { Controls, Inventory = Controls, Sound, Graphics, Debug };
+
+/** One setting the search bar can find, and where it lives. */
+struct FSettingSearchEntry
+{
+	FString Label;
+	FString Place;
+	/** Other words that should find it, such as its description. */
+	FString Keywords;
+	EOptionsCategory Category = EOptionsCategory::Controls;
+	/** Section of Controls; unused by the other categories. */
+	int32 Section = INDEX_NONE;
+	TWeakPtr<SWidget> Widget;
+};
 
 /** Pause and key assignment screens, owned by the local player controller. */
 class SPauseMenu : public SCompoundWidget
@@ -39,6 +54,14 @@ public:
 	void ShowOptions();
 	void ShowCategory(EOptionsCategory Category);
 	void ShowInventorySection(int32 Section);
+	/** Puts Text in the search bar and lists the settings that match it. */
+	void Search(const FString& Text);
+	bool IsSearching() const { return !SearchText.IsEmpty(); }
+	/** Indices into GetSearchEntries, best match first. Every word must match. */
+	TArray<int32> FindSettings(const FString& Text) const;
+	const TArray<FSettingSearchEntry>& GetSearchEntries() const { return SearchEntries; }
+	/** Opens the tab holding a setting, scrolls to it and highlights it briefly. */
+	void OpenSetting(int32 Entry);
 	bool IsOptionsOpen() const { return bOptionsOpen; }
 	EOptionsCategory GetCategory() const { return ActiveCategory; }
 	bool IsCapturing() const { return Rebinding != INDEX_NONE; }
@@ -53,6 +76,15 @@ private:
 	TSharedPtr<SWidgetSwitcher> Screens;
 	TSharedPtr<SWidgetSwitcher> Categories;
 	TSharedPtr<SWidgetSwitcher> InventorySections;
+	/** Shows the chosen tab, or the search results over it. */
+	TSharedPtr<SWidgetSwitcher> Pages;
+	TSharedPtr<SEditableTextBox> SearchBox;
+	TSharedPtr<SScrollBox> SearchResults;
+	TArray<TSharedPtr<SScrollBox>> SectionPages;
+	TArray<FSettingSearchEntry> SearchEntries;
+	FString SearchText;
+	int32 HighlightedEntry = INDEX_NONE;
+	double HighlightStart = 0;
 	EOptionsCategory ActiveCategory = EOptionsCategory::Inventory;
 	int32 ActiveSection = 0;
 	FSimpleDelegate OnResume, OnExitGame, OnExitDesktop, OnControlsChanged;
@@ -71,5 +103,10 @@ private:
 	void ApplyControls();
 	void FinishOptions();
 	void CancelExit();
+	void UpdateSearch(const FString& Text);
+	/** Wraps a setting so that the search bar can find it. Use this for every setting added to Options. */
+	TSharedRef<SWidget> Findable(const TSharedRef<SWidget>& Setting, const FString& Label, EOptionsCategory Category,
+		const FString& Keywords = FString(), int32 Section = INDEX_NONE);
+	TSharedRef<SWidget> MakeGraphicsPage();
 	TSharedRef<SWidget> MakeControlRow(EInventoryControl Action, const FString& Label = FString(), const FString& Detail = FString());
 };

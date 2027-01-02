@@ -2,7 +2,21 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "UI/Pause/SPauseMenu.h"
+#include "Core/Lighting/NightLightingSettings.h"
+#include "Core/Lighting/NightLightingSubsystem.h"
 #include "Core/Settings/PrototypeDebugSettings.h"
+#include "Core/Settings/PrototypeDisplaySettings.h"
+#include "Engine/Engine.h"
+#include "Engine/PostProcessVolume.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "ImageUtils.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Slate/WidgetRenderer.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/Input/SButton.h"
@@ -247,6 +261,177 @@ bool FQuickItemBindingsTest::RunTest(const FString&)
 	S->bAllowItemReplace = true;
 	S->ResetSection(EControlSection::ItemActions);
 	TestFalse(TEXT("Item actions reset disables optional replacement"), S->bAllowItemReplace);
+	return true;
+}
+namespace
+{
+void CollectSettings(const TSharedRef<SWidget>& Widget, TArray<TSharedRef<SWidget>>& Out)
+{
+	const FString Type = Widget->GetTypeAsString();
+	if (Type == TEXT("SCheckBox") || Type.StartsWith(TEXT("SSpinBox"))) { Out.Add(Widget); return; }
+	if (Type == TEXT("SWidgetSwitcher"))
+	{
+		// A switcher lists only its open page as a child; look through all of them.
+		const auto Switcher = StaticCastSharedRef<SWidgetSwitcher>(Widget);
+		for (int32 I = 0; I < Switcher->GetNumWidgets(); ++I) CollectSettings(Switcher->GetWidget(I).ToSharedRef(), Out);
+		return;
+	}
+	for (int32 I = 0; I < Widget->GetChildren()->Num(); ++I) CollectSettings(Widget->GetChildren()->GetChildAt(I), Out);
+}
+bool HasDescendant(const TSharedRef<SWidget>& Widget, const TSharedRef<SWidget>& Wanted)
+{
+	if (Widget == Wanted) return true;
+	for (int32 I = 0; I < Widget->GetChildren()->Num(); ++I)
+		if (HasDescendant(Widget->GetChildren()->GetChildAt(I), Wanted)) return true;
+	return false;
+}
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSettingsSearchTest, "Prototype.Inventory.SettingsSearch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSettingsSearchTest::RunTest(const FString&)
+{
+	using A = EInventoryControl;
+	TStrongObjectPtr<UInventoryInputSettings> Settings(NewObject<UInventoryInputSettings>());
+	Settings->ResetDefaults();
+	const auto Menu = SNew(SPauseMenu).Controls(Settings.Get()).SaveControls(false);
+	Menu->ShowOptions();
+	const auto& Entries = Menu->GetSearchEntries();
+	auto First = [&](const TCHAR* Text) { const auto Found = Menu->FindSettings(Text); return Found.IsEmpty() ? FString() : Entries[Found[0]].Label; };
+
+	// Coverage: every editable control and every checkbox or number in Options can be found.
+	for (int32 I = 0; I < static_cast<int32>(A::Count); ++I)
+		if (const auto Action = static_cast<A>(I); UInventoryInputSettings::IsBindable(Action))
+			TestEqual(TEXT("Control found by its name"), First(*UInventoryInputSettings::Label(Action)), UInventoryInputSettings::Label(Action));
+	TArray<TSharedRef<SWidget>> Editable;
+	CollectSettings(Menu, Editable);
+	TestTrue(TEXT("Every tab was looked through"), Editable.Num() >= 8);
+	for (const auto& Setting : Editable)
+		TestTrue(TEXT("Checkbox or number is searchable"), Entries.ContainsByPredicate([&](const FSettingSearchEntry& Entry)
+			{ return Entry.Widget.IsValid() && HasDescendant(Entry.Widget.Pin().ToSharedRef(), Setting); }));
+
+	TestEqual(TEXT("Case and spacing are ignored"), First(TEXT("  HEALTH   bars ")), FString(TEXT("Show zombie health bars")));
+	TestEqual(TEXT("Other words find a setting"), First(TEXT("gamma")), FString(TEXT("Brightness")));
+	TestTrue(TEXT("Every word must match"), Menu->FindSettings(TEXT("brightness zombie")).IsEmpty());
+	TestTrue(TEXT("Empty search finds nothing"), Menu->FindSettings(TEXT("  ")).IsEmpty());
+
+	// Results from each kind of tab lead to that tab.
+	auto Open = [&](const TCHAR* Text, const TCHAR* Label)
+	{
+		Menu->Search(Text);
+		const auto Button = FindButton(Menu, Label);
+		if (TestTrue(TEXT("Result is listed"), Menu->IsSearching() && Button.IsValid())) Button->SimulateClick();
+		TestFalse(TEXT("Opening a result ends the search"), Menu->IsSearching());
+	};
+	Open(TEXT("detection"), TEXT("Show zombie detection level"));
+	TestTrue(TEXT("Debug result opens Debug"), Menu->GetCategory() == EOptionsCategory::Debug);
+	Open(TEXT("bright"), TEXT("Brightness"));
+	TestTrue(TEXT("Brightness result opens Graphics"), Menu->GetCategory() == EOptionsCategory::Graphics);
+	Open(TEXT("rotate piece"), TEXT("Rotate piece"));
+	TestTrue(TEXT("Control result opens its section"), Menu->GetCategory() == EOptionsCategory::Controls
+		&& Binding(Menu, A::BuildRotate, 0, Menu->GetEditingControls()).IsValid() && FindButton(Menu, TEXT("Reset this section")).IsValid());
+
+	// Typing never reaches the game or assigns a key, and Escape backs out one step at a time.
+	const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(1100, 760), FSlateLayoutTransform());
+	const auto Row = Binding(Menu, A::BuildRotate, 0, Menu->GetEditingControls());
+	if (Row.IsValid()) Row->SimulateClick();
+	TestTrue(TEXT("Key capture started"), Menu->IsCapturing());
+	Menu->Search(TEXT("w"));
+	TestFalse(TEXT("Searching cancels key capture"), Menu->IsCapturing());
+	const FKeyEvent Letter(EKeys::W, FModifierKeysState(), 0, false, 0, 0);
+	TestFalse(TEXT("Menu lets the search bar see letters"), Menu->OnPreviewKeyDown(Geometry, Letter).IsEventHandled());
+	TestTrue(TEXT("Menu stops letters before the game"), Menu->OnKeyDown(Geometry, Letter).IsEventHandled());
+	TestFalse(TEXT("No control was changed"), Menu->HasUnsavedChanges());
+	const FKeyEvent Escape(EKeys::Escape, FModifierKeysState(), 0, false, 0, 0);
+	Menu->OnPreviewKeyDown(Geometry, Escape);
+	TestTrue(TEXT("Escape clears the search first"), !Menu->IsSearching() && Menu->IsOptionsOpen());
+	Menu->OnPreviewKeyDown(Geometry, Escape);
+	TestFalse(TEXT("Escape then leaves Options"), Menu->IsOptionsOpen());
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBrightnessSettingTest, "Prototype.Inventory.BrightnessSetting",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FBrightnessSettingTest::RunTest(const FString&)
+{
+	auto* Display = GetMutableDefault<UPrototypeDisplaySettings>();
+	const int32 Previous = Display->Brightness;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	ON_SCOPE_EXIT
+	{
+		Display->Brightness = Previous; Display->SaveConfig();
+		World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
+	};
+	const auto* Night = GetDefault<UNightLightingSettings>();
+	const float Designed = Night->ExposureCompensation, Range = Night->PlayerBrightnessRange;
+	Display->Brightness = UPrototypeDisplaySettings::DefaultBrightness;
+	auto* Lighting = World->GetSubsystem<UNightLightingSubsystem>();
+	if (!TestNotNull(TEXT("Night lighting runs in a game world"), Lighting)) return false;
+	Lighting->ApplyNight();
+	const TActorIterator<APostProcessVolume> Volume(World);
+	if (!TestTrue(TEXT("Night exposure exists"), static_cast<bool>(Volume))) return false;
+	auto Shown = [&] { return Volume->Settings.AutoExposureBias; };
+	TestEqual(TEXT("Default keeps the designed night"), Shown(), Designed);
+
+	const auto Menu = SNew(SPauseMenu).SaveControls(false);
+	Menu->ShowOptions(); Menu->ShowCategory(EOptionsCategory::Graphics);
+	Display->Brightness = UPrototypeDisplaySettings::MaxBrightness; UNightLightingSubsystem::RefreshBrightness();
+	TestEqual(TEXT("Maximum adds the whole range"), Shown(), Designed + Range);
+	Display->Brightness = 0; UNightLightingSubsystem::RefreshBrightness();
+	TestEqual(TEXT("Minimum removes the whole range"), Shown(), Designed - Range);
+	Lighting->ApplyNight();
+	TestEqual(TEXT("Reapplying the night keeps the choice"), Shown(), Designed - Range);
+	Display->Brightness = 100000;
+	TestEqual(TEXT("An edited file cannot exceed the range"), Display->ExposureOffset(Range), Range);
+
+	Display->Brightness = 70; Display->SaveConfig(); Display->Brightness = 0; Display->ReloadConfig();
+	TestEqual(TEXT("Choice reloads from saved configuration"), Display->Brightness, 70);
+	const auto Reset = FindButton(Menu, TEXT("Reset brightness"));
+	if (!TestTrue(TEXT("Graphics has a brightness reset"), Reset.IsValid())) return false;
+	Reset->SimulateClick();
+	TestEqual(TEXT("Reset restores the designed night at once"), Shown(), Designed);
+	Display->Brightness = 0; Display->ReloadConfig();
+	TestEqual(TEXT("Reset is saved"), Display->Brightness, UPrototypeDisplaySettings::DefaultBrightness);
+	TestFalse(TEXT("Brightness leaves no unsaved controls"), Menu->HasUnsavedChanges());
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOptionsVisualTest, "Prototype.Inventory.OptionsCapture",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOptionsVisualTest::RunTest(const FString&)
+{
+	if (!FParse::Param(FCommandLine::Get(), TEXT("InventoryCapture")))
+	{
+		AddInfo(TEXT("Image capture skipped: use -InventoryCapture with a rendering RHI."));
+		return true;
+	}
+	auto* Display = GetMutableDefault<UPrototypeDisplaySettings>();
+	const int32 Previous = Display->Brightness;
+	ON_SCOPE_EXIT { Display->Brightness = Previous; };
+	const auto Menu = SNew(SPauseMenu).SaveControls(false);
+	FWidgetRenderer Renderer(true);
+	auto Capture = [&](const TCHAR* Filename)
+	{
+		// Scrolling to a setting takes a frame after its page is first laid out.
+		for (int32 I = 0; I < 3; ++I) Renderer.DrawWidget(Menu, FVector2D(1280, 900));
+		TStrongObjectPtr<UTextureRenderTarget2D> Target(Renderer.DrawWidget(Menu, FVector2D(1280, 900)));
+		TArray<FColor> Pixels;
+		FReadSurfaceDataFlags ReadFlags;
+		ReadFlags.SetLinearToGamma(false);
+		if (!TestTrue(TEXT("UI pixels readable"), Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels, ReadFlags))) return;
+		// The renderer encodes display gamma twice; undo one so that dark colors are true to the screen.
+		for (FColor& Pixel : Pixels) Pixel = FLinearColor(Pixel).ToFColor(false);
+		TArray64<uint8> PNG;
+		FImageUtils::PNGCompressImageArray(1280, 900, Pixels, PNG);
+		TestTrue(TEXT("Screenshot saved"), FFileHelper::SaveArrayToFile(PNG, *(FPaths::ProjectSavedDir() / TEXT("InventoryVerification") / Filename)));
+	};
+	Menu->ShowOptions();
+	Menu->Search(TEXT("zombie")); Capture(TEXT("options-search.png"));
+	Menu->OpenSetting(Menu->FindSettings(TEXT("decrease item rotation"))[0]); Capture(TEXT("options-found.png"));
+	Menu->ShowCategory(EOptionsCategory::Graphics);
+	for (int32 Level : { 0, 50, 100 })
+	{
+		Display->Brightness = Level;
+		Capture(*FString::Printf(TEXT("options-brightness-%d.png"), Level));
+	}
 	return true;
 }
 #endif

@@ -10,12 +10,22 @@ It scales with viewport height and hides while inventory or pause menus are open
 
 ## Options
 
-Pause > Options has **Controls**, **Sound**, **Graphics**, and **Debug**. Sound and Graphics
-are placeholders. Controls uses a horizontal scrollable bar: **Movement**, **Item actions**,
+Pause > Options has **Controls**, **Sound**, **Graphics**, and **Debug**. Sound is a
+placeholder. Controls uses a horizontal scrollable bar: **Movement**, **Item actions**,
 **Gameplay**, and **Inventory**. Gameplay contains opening keys; Inventory groups
 backpack, item handling, item rotation, and floor-list controls. Rotation speed
 appears at the top of the rotation group. Click mode sits directly below item
 selection; Allow item replace sits directly below Pick up item.
+
+The **search bar** at the top looks through every tab: names, tab names, and
+descriptions. All typed words must match. Selecting a result (or Enter for the
+first) opens its tab, scrolls to the setting and highlights it briefly. Esc clears
+the search before leaving Options. Typing there never triggers game controls. In
+code, wrap each new setting in `SPauseMenu::Findable`; control rows already are.
+`Prototype.Inventory.SettingsSearch` fails if a checkbox or number is left out.
+
+**Graphics > Brightness** goes from 0 to 100, applies while dragging and saves
+immediately. 50 is the designed night; see HOUSE_ENCOUNTER.md, "Night lighting".
 
 Hover over an action label or its binding buttons for its usage description.
 Obvious single-use controls omit descriptions; controls with multiple usages
