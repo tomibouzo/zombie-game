@@ -166,6 +166,41 @@ bool UPlayerItemUseComponent::DropHeld()
 	return true;
 }
 
+bool UPlayerItemUseComponent::ThrowHeld()
+{
+	auto* Pawn = Cast<APawn>(GetOwner());
+	const auto* Camera = GetOwner()->FindComponentByClass<UCameraComponent>();
+	if (!Pawn || !Camera || !GetWorld() || !Vitals || !Vitals->IsAlive() || !HeldId.IsValid() || !Inventory) return false;
+	const FString Name = GetHeldName();
+	FString Error;
+	ADroppedItem* Thrown = ADroppedItem::DropFromInventory(Inventory, HeldId, Pawn, Error);
+	if (!Thrown) { Status = Error; ShowNotice(Error); return false; }
+	const FVector Eye = Camera->GetComponentLocation();
+	const FVector Look = Pawn->GetController() ? Pawn->GetControlRotation().Vector() : Camera->GetForwardVector();
+	// Leave from in front of the face, but never from inside a wall.
+	constexpr float Reach = 55.f, Clearance = 14.f;
+	FVector Start = Eye + Look * Reach;
+	FHitResult Wall;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(ThrowItem), false, Pawn);
+	Query.AddIgnoredActor(Thrown);
+	if (GetWorld()->SweepSingleByObjectType(Wall, Eye, Start, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic),
+		FCollisionShape::MakeSphere(Clearance), Query)) Start = Wall.bStartPenetrating ? Pawn->GetActorLocation() : Wall.Location;
+	Thrown->Throw(Pawn, Start, (Look + FVector::UpVector * .2f).GetSafeNormal() * FMath::Max(ThrowSpeed, 0.f) + Pawn->GetVelocity());
+	Status = Name + TEXT(" thrown.");
+	return true;
+}
+
+void UPlayerItemUseComponent::ShowNotice(const FString& Text)
+{
+	Notice = Text;
+	NoticeUntil = GetWorld() ? GetWorld()->GetTimeSeconds() + 2.0 : 0.0;
+}
+
+FString UPlayerItemUseComponent::GetNotice() const
+{
+	return GetWorld() && GetWorld()->GetTimeSeconds() < NoticeUntil ? Notice : FString();
+}
+
 bool UPlayerItemUseComponent::CanReplaceWithFloorItem() const
 {
 	return !HeldId.IsValid() || HasStowHome() || GetDefault<UInventoryInputSettings>()->bAllowItemReplace;
@@ -265,17 +300,29 @@ bool UPlayerItemUseComponent::PressItemAction(bool bSecondary)
 	if (const auto* Intent = Cast<UIntentItemActionData>(Contract); Intent
 		&& Intent->ActionTag == FGameplayTag::RequestGameplayTag(TEXT("Item.Action.ToggleLight"), false))
 	{ ToggleHeldLight(); return true; }
+	if (const auto* Intent = Cast<UIntentItemActionData>(Contract); Intent
+		&& Intent->ActionTag == FGameplayTag::RequestGameplayTag(TEXT("Item.Action.Throw"), false))
+	{ ThrowHeld(); return true; }
 	if (HandleWeaponAction(Contract)) return true;
 	const auto* Action = HealingAction(bSecondary);
 	if (!Action) { Status = TEXT("This item's action is not implemented yet."); return true; }
-	if (!Vitals || !Vitals->IsAlive() || Vitals->GetCurrentHealth() >= Vitals->GetMaxHealth())
-	{ Status = TEXT("No healing needed. Item preserved."); return true; }
+	if (!Vitals || !Vitals->IsAlive()) return true;
+	// Never waste an item that would change nothing.
+	const bool bHeals = Action->HealAmount > 0 && Vitals->GetCurrentHealth() < Vitals->GetMaxHealth();
+	const bool bRefreshes = Action->StaminaEaseSeconds > 0
+		&& (Vitals->GetCurrentStamina() < Vitals->GetMaxStamina() || Vitals->GetStaminaEaseSeconds() <= 0);
+	if (!bHeals && !bRefreshes)
+	{
+		Status = Action->HealAmount > 0 ? TEXT("You are not hurt.") : TEXT("You are not thirsty.");
+		ShowNotice(Status);
+		return true;
+	}
 	if (!Action->IsValidActionData() || !FMath::IsFinite(Action->UseSeconds) || Action->UseSeconds <= 0) return true;
 	if (auto* Character = Cast<Aprototype3Character>(GetOwner())) Character->PrepareForItemUse();
 	if (auto* Melee = GetOwner()->FindComponentByClass<UPlayerMeleeComponent>()) Melee->StopAttacking();
 	bActiveSecondary = bSecondary;
 	Duration = Action->UseSeconds; Elapsed = 0; bUsing = true;
-	Status = TEXT("Using bandage. Release to stop; an applicable conflicting action interrupts use.");
+	Status = TEXT("Using ") + GetHeldName().ToLower() + TEXT(". Release to stop; an applicable conflicting action interrupts use.");
 	return true;
 }
 
@@ -631,11 +678,15 @@ void UPlayerItemUseComponent::Advance(float Seconds)
 		Elapsed += Seconds;
 		if (Elapsed >= Duration)
 		{
-			const float Amount = static_cast<float>(Action->HealAmount);
-			if (Vitals->GetCurrentHealth() < Vitals->GetMaxHealth() && Inventory->ConsumeReservedItem(HeldId))
+			const float Amount = static_cast<float>(Action->HealAmount), EaseSeconds = Action->StaminaEaseSeconds;
+			const FString Name = GetHeldName();
+			const bool bHelps = EaseSeconds > 0 || Vitals->GetCurrentHealth() < Vitals->GetMaxHealth();
+			if (bHelps && Inventory->ConsumeReservedItem(HeldId))
 			{
-				bUsing = false; bUsingFromQuickKey = false; HeldId.Invalidate(); Vitals->Heal(Amount);
-				Status = TEXT("Bandage used. Health restored.");
+				bUsing = false; bUsingFromQuickKey = false; HeldId.Invalidate();
+				if (Amount > 0) Vitals->Heal(Amount);
+				if (EaseSeconds > 0) Vitals->RefreshStamina(EaseSeconds);
+				Status = Name + TEXT(" used.");
 			}
 			else CancelUse();
 			UpdateVisual();

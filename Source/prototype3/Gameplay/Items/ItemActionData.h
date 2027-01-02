@@ -15,7 +15,7 @@ public:
 	virtual bool IsValidActionData() const { return true; }
 };
 
-/** Healing configuration, independent of the input button and future target rules. */
+/** A timed consumable: hold for UseSeconds, then the item is spent and its effects apply once. Independent of the input button. */
 UCLASS(BlueprintType, EditInlineNew)
 class PROTOTYPE3_API UHealingItemActionData : public UItemActionData
 {
@@ -26,6 +26,9 @@ public:
 	float UseSeconds = 3.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Healing", meta=(ClampMin="0.001"))
 	double HealAmount = 0.0;
+	/** Refills stamina, and running and sprinting then cost less for this long. Zero leaves stamina alone. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Stamina", meta=(ClampMin="0", Units="s"))
+	float StaminaEaseSeconds = 0.0f;
 
 	virtual bool IsValidActionData() const override;
 };

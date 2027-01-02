@@ -29,6 +29,9 @@ bool FItemModelValidationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Positive healing data is valid"), Definition->IsValidDefinition());
 	Healing->HealAmount = 0.0;
 	TestFalse(TEXT("Zero healing data is rejected"), Definition->IsValidDefinition());
+	Healing->StaminaEaseSeconds = 30.f;
+	TestTrue(TEXT("A consumable may only refresh stamina"), Definition->IsValidDefinition());
+	Healing->StaminaEaseSeconds = 0.f;
 	Healing->HealAmount = 25.0;
 	Definition->MassKg = 0.0;
 	TestFalse(TEXT("Missing mass is rejected"), Definition->IsValidDefinition());
@@ -100,14 +103,14 @@ bool FItemSampleAssetsTest::RunTest(const FString& Parameters)
 		const TCHAR* Secondary;
 	};
 	const FExpected Expected[] = {
-		{ TEXT("CannedBeans"), TEXT("Consumable.Food"), 0.45, TEXT("Handheld"), nullptr, TEXT("Eat") },
-		{ TEXT("WaterBottle"), TEXT("Consumable.Drink"), 0.55, TEXT("Handheld"), nullptr, TEXT("Drink") },
+		{ TEXT("CannedBeans"), TEXT("Consumable.Food"), 0.45, TEXT("Handheld"), nullptr, TEXT("Consume") },
+		{ TEXT("WaterBottle"), TEXT("Consumable.Drink"), 0.55, TEXT("Handheld"), nullptr, TEXT("Consume") },
 		{ TEXT("Knife"), TEXT("Weapon.Melee"), 0.20, TEXT("Handheld"), TEXT("MeleeAttack"), nullptr },
 		{ TEXT("Pistol"), TEXT("Weapon.Firearm"), 0.90, TEXT("Handheld"), TEXT("Fire"), TEXT("Aim") },
 		{ TEXT("Flashlight"), TEXT("Tool.Lighting"), 0.15, TEXT("Handheld"), TEXT("ToggleLight"), nullptr },
 		{ TEXT("Jacket"), TEXT("Equipment.Clothing"), 0.80, TEXT("Equippable"), nullptr, TEXT("Equip") },
 		{ TEXT("SmallBackpack"), TEXT("Equipment.Backpack"), 0.70, TEXT("Equippable"), TEXT("OpenStorage"), TEXT("Equip") },
-		{ TEXT("ScrapMetal"), TEXT("Material.Salvage"), 0.25, nullptr, nullptr, nullptr },
+		{ TEXT("ScrapMetal"), TEXT("Material.Salvage"), 0.25, nullptr, TEXT("Throw"), nullptr },
 	};
 	TSet<FName> Ids;
 	for (const FExpected& Sample : Expected)
@@ -129,6 +132,16 @@ bool FItemSampleAssetsTest::RunTest(const FString& Parameters)
 		auto CheckAction = [&](const UItemActionData* Action, const TCHAR* IntentName, const TCHAR* Slot)
 		{
 			if (!IntentName) { TestNull(Label + Slot + TEXT(" unassigned"), Action); return; }
+			if (FString(IntentName) == TEXT("Consume"))
+			{
+				const auto* Consume = Cast<UHealingItemActionData>(Action);
+				if (!TestNotNull(Label + Slot + TEXT(" consumable data survives reload"), Consume)) return;
+				TestTrue(Label + Slot + TEXT(" owned by definition"), Consume->GetOuter() == Item);
+				const bool bFood = Item->ItemId == TEXT("CannedBeans");
+				TestEqual(Label + TEXT("healing"), Consume->HealAmount, bFood ? 15.0 : 0.0);
+				TestEqual(Label + TEXT("stamina effect"), Consume->StaminaEaseSeconds, bFood ? 0.f : 60.f);
+				return;
+			}
 			const UIntentItemActionData* Intent = Cast<UIntentItemActionData>(Action);
 			if (!TestNotNull(Label + Slot + TEXT(" intent survives reload"), Intent)) return;
 			TestTrue(Label + Slot + TEXT(" owned by definition"), Intent->GetOuter() == Item);

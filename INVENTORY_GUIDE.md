@@ -117,15 +117,26 @@ without a recorded count, as in older saves, is full.
 Values are editable on the player's Weapon and melee components. The arm clips come from
 `Scripts/CreateWeaponAnimations.py`; code and checks are in `Gameplay/Combat/Weapons`.
 
-Bandage healing is **secondary**: hold right mouse for **3 seconds** to restore
-**25 health**. Release early to stop without consuming or healing.
-Most future consumables should follow the same hold/release rule.
+**Bandage, canned beans, water bottle:** hold **secondary** until the bar under the crosshair fills.
+Release early to stop without consuming anything. An item that would change nothing is kept, with a short message.
+
+| Item | Hold | Effect |
+| --- | --- | --- |
+| Bandage | 3 s | Restores 25 health |
+| Canned beans | 4 s | Restores 15 health |
+| Water bottle | 2.5 s | Refills stamina, ends exhaustion, and running and sprinting cost half for 60 s |
+
+The stamina bar is paler while water is working. The time left is saved with the slot; older saves load with none.
+There is no hunger or thirst. Values are on each item's asset, and the half cost is in `PlayerVitalsComponent.cpp`.
+
+**Scrap metal:** primary throws it where you look. Its first impact draws zombies within about 15 m to that
+spot, not to you, a temporary rule until the stealth rework. It stays on the floor and can be picked up again.
 
 Tap a quick-item key to take its fixed item type into hands from any pocket.
 Hold it for 0.3 seconds to begin the same secondary use action; keep holding until
 completion. Release cancels unfinished use and leaves the item in hands.
 Continued holding never consumes another item automatically. Only Bandage has a
-quick-item binding. Food/water effects and their bindings are deferred. The former
+quick-item binding; food and water bindings are deferred. The former
 default 1 migrates to G, or a free letter when G is already assigned.
 
 A valid new conflicting action interrupts healing: switching items or requesting
@@ -296,6 +307,6 @@ pending direction/movement/stamina requests and low-ceiling clearance. Reports
 for this change are under `Saved/MovementVerification`.
 
 Future work stays separate: wearable storage;
-animated backpack/pocket selection; food/water and other
+animated backpack/pocket selection; clothing and other
 item effects; saves/networking. The mixed floor-item test pile is implemented
 independently on `floor-item-test-pile` for scrolling and pickup checks.

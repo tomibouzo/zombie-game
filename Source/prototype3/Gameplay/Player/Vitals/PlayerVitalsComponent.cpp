@@ -2,6 +2,12 @@
 
 #include "Engine/World.h"
 
+namespace
+{
+/** Share of the normal running and sprinting cost while eased. Provisional. */
+constexpr float EasedDrainMultiplier = 0.5f;
+}
+
 UPlayerVitalsComponent::UPlayerVitalsComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
@@ -22,6 +28,7 @@ void UPlayerVitalsComponent::InitializeVitals(float InMaxHealth, float InMaxStam
 	CurrentHealth = MaxHealth;
 	CurrentStamina = MaxStamina;
 	StaminaRecoveryResumeTime = 0.0;
+	StaminaEaseEndTime = 0.0;
 	bStaminaExhausted = false;
 	BroadcastHealthChanged();
 	BroadcastStaminaChanged();
@@ -85,6 +92,11 @@ bool UPlayerVitalsComponent::DrainStamina(float Amount)
 		return false;
 	}
 
+	if (GetStaminaEaseSeconds() > 0.0f)
+	{
+		Amount *= EasedDrainMultiplier;
+	}
+
 	const float PreviousStamina = CurrentStamina;
 	CurrentStamina = FMath::Max(CurrentStamina - Amount, 0.0f);
 	if (CurrentStamina <= 0.0f)
@@ -97,6 +109,31 @@ bool UPlayerVitalsComponent::DrainStamina(float Amount)
 		return true;
 	}
 	return false;
+}
+
+void UPlayerVitalsComponent::RefreshStamina(float EaseSeconds)
+{
+	if (!IsAlive())
+	{
+		return;
+	}
+
+	CurrentStamina = MaxStamina;
+	bStaminaExhausted = false;
+	SetStaminaEase(FMath::Max(EaseSeconds, GetStaminaEaseSeconds()));
+	BroadcastStaminaChanged();
+}
+
+void UPlayerVitalsComponent::SetStaminaEase(float Seconds)
+{
+	const UWorld* World = GetWorld();
+	StaminaEaseEndTime = World && FMath::IsFinite(Seconds) && Seconds > 0.0f ? World->GetTimeSeconds() + Seconds : 0.0;
+}
+
+float UPlayerVitalsComponent::GetStaminaEaseSeconds() const
+{
+	const UWorld* World = GetWorld();
+	return World ? static_cast<float>(FMath::Max(StaminaEaseEndTime - World->GetTimeSeconds(), 0.0)) : 0.0f;
 }
 
 bool UPlayerVitalsComponent::RecoverStamina(float DeltaSeconds, float RecoveryMultiplier)

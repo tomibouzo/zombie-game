@@ -44,6 +44,8 @@ public:
 	UPROPERTY() float Health = 0;
 	UPROPERTY() float Stamina = 0;
 	UPROPERTY() bool bExhausted = false;
+	/** Absent from older saves, which reads as no effect. */
+	UPROPERTY() float StaminaEaseSeconds = 0;
 	UPROPERTY() TArray<FBasePieceRecord> Pieces;
 	UPROPERTY() TArray<FBaseDropRecord> Drops;
 	UPROPERTY() bool bDoorOpen = false;

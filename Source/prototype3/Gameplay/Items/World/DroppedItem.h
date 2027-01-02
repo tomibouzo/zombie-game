@@ -14,6 +14,8 @@ class UMaterialInterface;
 class UTextRenderComponent;
 class APawn;
 class UItemDefinition;
+class UPrimitiveComponent;
+class USoundBase;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FDroppedItemPickedUp, AActor*);
 
@@ -46,6 +48,8 @@ public:
 	FDroppedItemPickedUp OnPickedUp;
 	void CancelStagedPickUp(UInventoryComponent* Inventory);
 	bool DropAtFeet(APawn* Player, FString& Error);
+	/** Sends this item flying from Start. Its first impact makes a noise that zombies investigate. */
+	void Throw(APawn* Thrower, const FVector& Start, const FVector& Velocity);
 	const FItemInstance& GetItem() const { return Item; }
 	FName GetInventoryProfileId() const { return InventoryProfileId; }
 	UBoxComponent* GetBody() const { return Body; }
@@ -78,5 +82,11 @@ private:
 	FName InventoryProfileId;
 	bool bTransferring = false;
 	bool bStagedPickUp = false;
+	/** Set from the throw until the first impact. */
+	TWeakObjectPtr<APawn> ThrownBy;
+	UPROPERTY()
+	TObjectPtr<USoundBase> ImpactSound;
+	UFUNCTION()
+	void Landed(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComponent, FVector Impulse, const FHitResult& Hit);
 	bool Initialize(const FItemInstance& InItem, FName ProfileId);
 };

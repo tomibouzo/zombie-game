@@ -124,19 +124,21 @@ establish a contents simulation or authoritative real-world specifications.
 
 | ItemId / display name | Category suffix under `Item.Category` | Mass kg | Trait | Primary intent | Secondary intent |
 | --- | --- | --- | --- | --- | --- |
-| CannedBeans / Canned beans | Consumable.Food | 0.45 | Handheld | — | Eat |
-| WaterBottle / Water bottle | Consumable.Drink | 0.55 | Handheld | — | Drink |
+| CannedBeans / Canned beans | Consumable.Food | 0.45 | Handheld | — | 15 health, 4 s |
+| WaterBottle / Water bottle | Consumable.Drink | 0.55 | Handheld | — | Stamina refill and 60 s ease, 2.5 s |
 | Knife / Knife | Weapon.Melee | 0.20 | Handheld | MeleeAttack | — |
 | Pistol / Pistol | Weapon.Firearm | 0.90 | Handheld | Fire | Aim |
 | Flashlight / Flashlight | Tool.Lighting | 0.15 | Handheld | ToggleLight | — |
 | Jacket / Jacket | Equipment.Clothing | 0.80 | Equippable | — | Equip |
 | SmallBackpack / Small backpack | Equipment.Backpack | 0.70 | Equippable | OpenStorage | Equip |
-| ScrapMetal / Scrap metal | Material.Salvage | 0.25 | — | — | — |
+| ScrapMetal / Scrap metal | Material.Salvage | 0.25 | — | Throw | — |
 
 The existing bandage remains 0.05 kg, medical/handheld, with secondary healing data
 for 25 health and no primary action. The player item-use prototype executes healing
 after its use timer. MeleeAttack, Fire and Aim are executed by the player's melee and weapon
-components, and ToggleLight by the flashlight; the other intent tags still have no gameplay effect. Shared
+components, ToggleLight by the flashlight, and Throw by the item-use component. Equip and OpenStorage
+still have no gameplay effect. Beans and water use `UHealingItemActionData`, like the bandage;
+`Scripts/UpdateUsableItems.py` set them up. Shared
 definitions have no assigned icons or world meshes; temporary world-drop shapes
 are generated separately.
 
