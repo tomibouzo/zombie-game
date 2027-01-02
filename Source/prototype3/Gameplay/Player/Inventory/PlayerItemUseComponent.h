@@ -7,7 +7,6 @@
 
 class UInventoryComponent;
 class UPlayerVitalsComponent;
-class UStaticMeshComponent;
 class AInventoryTestSpikes;
 class UHealingItemActionData;
 class UItemActionData;
@@ -80,6 +79,8 @@ public:
 	bool ToggleHeldLight();
 	/** The light belongs to the item in the hands: it is off whenever that item is not held. */
 	bool IsHeldLightOn() const { return bHeldLightOn && HeldId.IsValid() && HeldId == HeldLightItem; }
+	/** Places the beam at the lens of the held light. */
+	void PointHeldLight(const FVector& Origin, const FVector& Target);
 	bool BeginOpenBackpack(bool bSelectMode = false);
 	void ReleaseBackpackInput();
 	void CloseBackpack();
@@ -102,6 +103,8 @@ public:
 	bool HasHeldItem() const { return HeldId.IsValid(); }
 	FGuid GetHeldId() const { return HeldId; }
 	float GetProgress() const;
+	/** Length of the use in progress. */
+	float GetUseSeconds() const { return Duration; }
 	FString GetHeldName() const;
 	FString Status;
 	/** A short message for the player during gameplay; empty once it has expired. */
@@ -117,7 +120,6 @@ private:
 	friend class UZoneTravelComponent;
 	FName OpenChestPocket;
 	UPROPERTY(Transient) TObjectPtr<UPlayerVitalsComponent> Vitals;
-	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> HeldVisual;
 	UPROPERTY(Transient) TObjectPtr<USpotLightComponent> HeldLight;
 	bool bHeldLightOn = false;
 	FGuid HeldLightItem;

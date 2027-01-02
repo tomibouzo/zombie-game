@@ -313,4 +313,5 @@ def main():
         curve([(0, 0), (.1, .55), (.2, 1), (.3, 1), (.6, 0)]), "r", vec(0, 0, 7)), aim, knife, knife_base)
 
 
-main()
+if __name__ == "__main__":
+    main()

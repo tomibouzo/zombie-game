@@ -9,12 +9,8 @@
 #include "Gameplay/Items/ItemDefinition.h"
 #include "UI/Inventory/InventoryDemoData.h"
 #include "Camera/CameraComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "GameplayTagContainer.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "Engine/StaticMesh.h"
-#include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
 #include "Core/Characters/prototype3Character.h"
 #include "GameFramework/PlayerController.h"
@@ -85,17 +81,6 @@ void UPlayerItemUseComponent::BeginPlay()
 	}
 	if (auto* Camera = GetOwner()->FindComponentByClass<UCameraComponent>())
 	{
-		HeldVisual = NewObject<UStaticMeshComponent>(GetOwner(), TEXT("HeldItemPrototype"));
-		// The current idle pose leaves both hands below the camera. Keep the
-		// prototype prop visible until a dedicated holding/consuming pose exists.
-		HeldVisual->SetupAttachment(Camera);
-		HeldVisual->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
-		HeldVisual->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")));
-		HeldVisual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		HeldVisual->SetCastShadow(false); HeldVisual->SetOnlyOwnerSee(true);
-		HeldVisual->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
-		HeldVisual->SetRelativeScale3D(FVector(0.08,0.08,0.06));
-		HeldVisual->RegisterComponent();
 		HeldLight = NewObject<USpotLightComponent>(GetOwner(), TEXT("HeldItemLight"));
 		HeldLight->SetupAttachment(Camera);
 		HeldLight->SetMobility(EComponentMobility::Movable);
@@ -413,13 +398,19 @@ bool UPlayerItemUseComponent::IsHeldLightSource() const
 
 bool UPlayerItemUseComponent::ToggleHeldLight()
 {
-	if (!Vitals || !Vitals->IsAlive() || !IsHeldLightSource()) return false;
+	if (!Vitals || !Vitals->IsAlive()) return false;
+	if (!IsHeldLightSource()) { ShowNotice(TEXT("Take your flashlight in hands first.")); return false; }
 	const bool bTurnOn = !IsHeldLightOn();
 	bHeldLightOn = bTurnOn;
 	HeldLightItem = HeldId;
 	Status = GetHeldName() + (bTurnOn ? TEXT(" on.") : TEXT(" off."));
 	UpdateVisual();
 	return true;
+}
+
+void UPlayerItemUseComponent::PointHeldLight(const FVector& Origin, const FVector& Target)
+{
+	if (HeldLight) HeldLight->SetWorldLocationAndRotation(Origin, (Target - Origin).Rotation());
 }
 
 float UPlayerItemUseComponent::BackpackHoldThreshold() const
@@ -704,14 +695,8 @@ void UPlayerItemUseComponent::UpdateVisual()
 	// Stowing, dropping or swapping the item switches its light off.
 	if (bHeldLightOn && HeldId != HeldLightItem) { bHeldLightOn = false; HeldLightItem.Invalidate(); }
 	if (HeldLight && HeldLight->IsVisible() != IsHeldLightOn()) HeldLight->SetVisibility(IsHeldLightOn());
-	auto* Weapon = GetOwner() ? GetOwner()->FindComponentByClass<UPlayerWeaponComponent>() : nullptr;
-	if (Weapon) Weapon->RefreshHeldItem();
-	if (!HeldVisual) return;
-	// Weapons have their own models in the hand.
-	HeldVisual->SetVisibility(HasHeldItem() && (!Weapon || Weapon->GetWeapon() == EHeldWeapon::None));
-	const float Motion = bUsing ? FMath::Sin(GetProgress()*PI*6) : 0;
-	HeldVisual->SetRelativeLocation(FVector(35,12,-13 + Motion*1.5));
-	HeldVisual->SetRelativeRotation(FRotator(75 + Motion*8,0,0));
+	// Models and arm poses of every held item belong to the weapon component.
+	if (auto* Weapon = GetOwner() ? GetOwner()->FindComponentByClass<UPlayerWeaponComponent>() : nullptr) Weapon->RefreshHeldItem();
 }
 void UPlayerItemUseComponent::TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Tick)
 {
