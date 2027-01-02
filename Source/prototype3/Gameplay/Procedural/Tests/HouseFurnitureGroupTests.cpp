@@ -28,26 +28,40 @@ bool FHouseFurnitureGroupTest::RunTest(const FString&)
 						{ return F.RoomIndex == RoomIndex && F.Type == EType::Toilet; }));
 			for (const FHouseFurniturePlacement& Item : L.Furniture)
 			{
-				const bool bAlwaysGrouped = Item.Type == EType::Chair || Item.Type == EType::BedsideTable || Item.Type == EType::CoffeeTable;
+				const bool bAlwaysGrouped = Item.Type == EType::Chair || Item.Type == EType::BedsideTable || Item.Type == EType::CoffeeTable ||
+					Item.Type == EType::DiningChair || Item.Type == EType::TVStand;
 				if (bAlwaysGrouped) TestTrue(Context + TEXT("piece stands with its main piece"), Item.GroupAnchor != INDEX_NONE);
 				if (!L.Furniture.IsValidIndex(Item.GroupAnchor)) continue;
 				const FHouseFurniturePlacement& Main = L.Furniture[Item.GroupAnchor];
 				const FBox2D Body = FHouseSpatial::FurnitureBody(S, Item), MainBody = FHouseSpatial::FurnitureBody(S, Main);
 				TestEqual(Context + TEXT("group shares a room"), Item.RoomIndex, Main.RoomIndex);
 				TestFalse(Context + TEXT("grouped bodies stay apart"), FHouseSpatial::Overlaps(Body, MainBody));
-				TestTrue(Context + TEXT("group stays close together"), FHouseSpatial::Overlaps(Body.ExpandBy(50), MainBody));
+				// A TV stands across the room from its sofa; an armchair sits past the coffee table.
+				if (Item.Type != EType::TVStand)
+					TestTrue(Context + TEXT("group stays close together"), FHouseSpatial::Overlaps(Body.ExpandBy(Item.Type == EType::Armchair ? 80 : 50), MainBody));
 				if (Item.Type == EType::Chair)
 				{
 					TestEqual(Context + TEXT("chair faces its desk"), Item.QuarterTurns, (Main.QuarterTurns + 2) % 4);
 					TestTrue(Context + TEXT("chair is in front of its desk"), FHouseSpatial::Overlaps(Body, FHouseSpatial::FurnitureAccess(S, Main)));
 				}
+				else if (Item.Type == EType::TVStand)
+				{
+					TestEqual(Context + TEXT("TV faces its sofa"), Item.QuarterTurns, (Main.QuarterTurns + 2) % 4);
+					TestTrue(Context + TEXT("TV is in front of its sofa"), FVector2D::DotProduct(Item.Center - Main.Center, FHouseSpatial::FurnitureFacing(Main.QuarterTurns)) > 0);
+				}
+				else if (Item.Type == EType::DiningChair)
+					TestTrue(Context + TEXT("dining chair faces its table"), FHouseSpatial::Overlaps(MainBody,
+						FBox2D(Item.Center, Item.Center).ExpandBy(5).ShiftBy(FHouseSpatial::FurnitureFacing(Item.QuarterTurns) * 50)));
+				else if (Item.Type == EType::Armchair)
+					TestEqual(Context + TEXT("armchair stands sideways to its sofa"), (Item.QuarterTurns + Main.QuarterTurns) % 2, 1);
 				else TestEqual(Context + TEXT("group faces the same way"), Item.QuarterTurns, Main.QuarterTurns);
 				++Seen.FindOrAdd(Item.Type);
 				if (Item.Type == EType::BedsideTable && SampleLayout.Furniture.IsEmpty()) { Sample = S; SampleLayout = L; }
 			}
 		}
 	}
-	for (const EType Type : {EType::Chair, EType::BedsideTable, EType::CoffeeTable, EType::Fridge, EType::Sink})
+	for (const EType Type : {EType::Chair, EType::BedsideTable, EType::CoffeeTable, EType::Fridge, EType::Sink, EType::DiningChair,
+		EType::TVStand, EType::Armchair, EType::Stove})
 		TestTrue(TEXT("Every kind of group appears"), Seen.Contains(Type));
 
 	// A bad link must not hide furniture that is out of place.

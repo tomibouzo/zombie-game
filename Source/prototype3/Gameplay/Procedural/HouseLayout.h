@@ -164,6 +164,15 @@ enum class EHouseFurnitureType : uint8
 	BedsideTable,
 	ToyBox,
 	StorageShelf,
+	TVStand UMETA(DisplayName="TV Stand"),
+	Armchair,
+	Bookshelf,
+	Stove,
+	DiningTable,
+	DiningChair,
+	Bathtub,
+	Dresser,
+	HallTable,
 	Count UMETA(Hidden)
 };
 
@@ -426,6 +435,11 @@ struct PROTOTYPE3_API FHouseGenerationSettings
 	/** Reserved passage width used by the furniture placement solver. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="House Controls|Furniture", meta=(Units="cm", ClampMin="80"))
 	float WalkwayWidth = 90.0f;
+
+	/** Homes with a household also get the built-in room lists (TV, dining table, bath and more) when
+	 * Furniture Rules lacks them. Turn off to use exactly the rules below. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="House Controls|Furniture")
+	bool bUseRoomLists = true;
 
 	/** Evaluated in order: put large/important pieces first. Items that cannot fit safely are skipped. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="House Controls|Furniture")

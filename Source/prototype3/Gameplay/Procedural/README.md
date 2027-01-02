@@ -117,7 +117,7 @@ Room IDs are specific to the current seed/layout: review overrides when changing
 Household Only rules, and distinguish Essential pieces from those requiring a Minimum Density.
 Essential pieces are attempted before optional pieces; they are not a guarantee of fit.
 Primary bedrooms use a double bed, guest/child bedrooms use single beds. Offices attempt a desk,
-chair and shelving; children's rooms can add toys and a desk. Skipped Furniture Count counts
+chair and shelving; children's rooms can add toys, a desk with its chair and a bookshelf. Skipped Furniture Count counts
 eligible pieces that did not fit, not items intentionally omitted by occupancy/density.
 
 Existing actors may have a saved eight-rule catalogue. Click **Reset Furniture Rules To Defaults**
@@ -288,6 +288,21 @@ The default furniture rules are:
 | Bedroom | Bed, wardrobe |
 | Bathroom | Sink, toilet |
 
+Homes with a household profile also get the built-in room lists (`FHouseRoomLists`):
+
+| Room | Added pieces |
+| --- | --- |
+| Living room | TV stand, armchair*, bookshelf* |
+| Kitchen | Stove, dining table with up to four chairs |
+| Bathroom | Bathtub, in bathrooms large enough to keep the toilet and sink too |
+| Primary and guest bedrooms | Dresser* |
+| Child bedroom | Desk chair*, low bookshelf* |
+| Hallway | Hall table* |
+
+Pieces with * are optional and depend on Density. Lists are added to saved maps and presets when they
+generate, in a copy: your own rules are kept and a rule for the same piece and room wins. Turn off
+`Use Room Lists` to use exactly the rules in `Furniture Rules`. Offices are not affected.
+
 `Settings > Furniture Rules` is an editable, ordered catalogue: type, allowed rooms, dimensions,
 front access clearance, and whether to prefer the centre instead of a wall. Important/larger items
 should come first. Each rule attempts one item per matching room. Disable `Generate Furniture`
@@ -302,16 +317,19 @@ Pieces that belong together are placed as one group around a main piece:
 | Bed | Up to two bedside tables | Beside the bed, same wall |
 | Single bed | One bedside table | Beside the bed, same wall |
 | Desk | Chair | In front, facing the desk |
+| Dining table | Up to four chairs | Around the table, facing it |
 | Sofa | Coffee table | In front, 45 cm away |
-| Kitchen counter | Fridge | Beside the counter, same wall |
+| Sofa | TV stand | Against the opposite wall, facing the sofa |
+| Sofa | Armchair | Beside the coffee table, turned towards it |
+| Kitchen counter | Fridge, stove | Beside the counter, same wall |
 | Toilet | Sink | Beside the toilet, same wall |
 
 The main piece takes the first position where its whole group fits, otherwise the position that fits
 most of it. Pieces of a group may use each other's front access area, but their bodies never overlap
-and every walking route is still checked. A chair, coffee table or bedside table that cannot join its
-main piece is skipped; a fridge or sink may stand elsewhere in the room. Group pairs are in code
+and every walking route is still checked. A chair, coffee table, bedside table or TV that cannot join
+its main piece is skipped; a fridge, stove, armchair or sink may stand elsewhere in the room. Group pairs are in code
 (`Pairings` in `HouseFurnishing.cpp`), so saved presets and furniture rules need no change. Each
-companion still needs its own rule that allows the room: children's rooms have no chair rule by default.
+companion still needs its own rule that allows the room.
 
 In planned layouts a bathroom always gets a toilet if the furniture rules offer one for it. A
 bathroom that cannot fit it fails that attempt, and generation tries the next seed.
@@ -374,6 +392,8 @@ For headless execution, pass:
   forbidden private-room through traffic and unplanned shortcuts.
 - `FurnitureGroups`: 60 preset buildings; toilets in every bathroom, groups close together and facing
   the right way, and rejection of invalid group links.
+- `RoomLists`: every added piece appears, saved catalogues gain the lists, the setting turns them off,
+  and a bath never costs a room its sink or toilet.
 - `HouseholdProfiles`: 150 seeded profile/pattern/difficulty cases, deterministic furniture, bedroom/office
   requirements, category eligibility, vacant houses, room overrides, and infeasible profiles.
 - `SizingAndHallways`: 120 seeded compact plans across difficulties, physical bedroom/bathroom

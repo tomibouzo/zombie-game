@@ -1,4 +1,5 @@
 #include "Gameplay/Procedural/HouseLayout.h"
+#include "Gameplay/Procedural/HouseRoomLists.h"
 
 FHouseGenerationSettings::FHouseGenerationSettings()
 {
@@ -45,7 +46,7 @@ FHouseGenerationSettings::FHouseGenerationSettings()
 		if (Furniture.Type==EHouseFurnitureType::Desk || Furniture.Type==EHouseFurnitureType::Chair || Furniture.Type==EHouseFurnitureType::StorageShelf) Furniture.AllowedRooms.Add(EHouseRoomType::Office);
 		if (Furniture.Type==EHouseFurnitureType::StorageShelf) Furniture.AllowedRooms.Add(EHouseRoomType::Storage);
 	}
-
+	FHouseRoomLists::AddMissing(FurnitureRules);
 }
 
 void FHouseGenerationSettings::InitializeGenerationRanges()

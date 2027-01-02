@@ -2,6 +2,7 @@
 #include "Gameplay/Procedural/HouseFurnishing.h"
 #include "Gameplay/Procedural/HouseHousehold.h"
 #include "Gameplay/Procedural/HouseNavigation.h"
+#include "Gameplay/Procedural/HouseRoomLists.h"
 #include "Gameplay/Procedural/HouseRoomRules.h"
 #include "Gameplay/Procedural/HouseSizing.h"
 #include "Gameplay/Procedural/HouseWindows.h"
@@ -69,6 +70,9 @@ bool FHouseLayoutGenerator::GenerateWithRetries(const FHouseGenerationSettings& 
 	OutLayout = FHouseLayout();
 	Attempts = 0;
 	if (!ResolveRanges(Requested, EffectiveSettings, OutError)) return false;
+	// Homes saved before the room lists existed get the missing pieces too.
+	if (EffectiveSettings.bUseRoomLists && EffectiveSettings.Household.Profile != EHouseholdProfile::None)
+		FHouseRoomLists::AddMissing(EffectiveSettings.FurnitureRules);
 	// Repair the common preset/count mismatch, but do not disguise malformed values.
 	if (!EffectiveSettings.bRequireExactFootprint && Requested.RoomCount >= 1 && Requested.RoomCount <= 32 &&
 		Requested.Navigation.Pattern <= EHouseLayoutPattern::DeepBranches &&

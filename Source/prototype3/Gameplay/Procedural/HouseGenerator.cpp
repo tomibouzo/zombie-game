@@ -57,7 +57,9 @@ namespace
 {
 const TCHAR* FurnitureComponentNames[] = {TEXT("FurnitureSofa"), TEXT("FurnitureCoffeeTable"), TEXT("FurnitureKitchenCounter"),
 		TEXT("FurnitureFridge"), TEXT("FurnitureBed"), TEXT("FurnitureWardrobe"), TEXT("FurnitureSink"), TEXT("FurnitureToilet"),
-		TEXT("FurnitureSingleBed"), TEXT("FurnitureDesk"), TEXT("FurnitureChair"), TEXT("FurnitureBedsideTable"), TEXT("FurnitureToyBox"), TEXT("FurnitureStorageShelf")};
+		TEXT("FurnitureSingleBed"), TEXT("FurnitureDesk"), TEXT("FurnitureChair"), TEXT("FurnitureBedsideTable"), TEXT("FurnitureToyBox"), TEXT("FurnitureStorageShelf"),
+		TEXT("FurnitureTVStand"), TEXT("FurnitureArmchair"), TEXT("FurnitureBookshelf"), TEXT("FurnitureStove"), TEXT("FurnitureDiningTable"),
+		TEXT("FurnitureDiningChair"), TEXT("FurnitureBathtub"), TEXT("FurnitureDresser"), TEXT("FurnitureHallTable")};
 static_assert(UE_ARRAY_COUNT(FurnitureComponentNames) == static_cast<int32>(EHouseFurnitureType::Count));
 }
 

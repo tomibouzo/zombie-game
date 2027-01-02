@@ -99,16 +99,21 @@ namespace
 		bool bMayStandApart;
 	};
 	// Pieces that only make sense together. The main piece finds a place where its companions fit too.
+	// Order matters for a shared main piece: the TV needs its wall before an armchair is added.
 	const FPairing Pairings[] = {
 		{EHouseFurnitureType::Bed, EHouseFurnitureType::BedsideTable, 2, false},
 		{EHouseFurnitureType::SingleBed, EHouseFurnitureType::BedsideTable, 1, false},
 		{EHouseFurnitureType::Desk, EHouseFurnitureType::Chair, 1, false},
+		{EHouseFurnitureType::DiningTable, EHouseFurnitureType::DiningChair, 4, false},
 		{EHouseFurnitureType::Sofa, EHouseFurnitureType::CoffeeTable, 1, false},
+		{EHouseFurnitureType::Sofa, EHouseFurnitureType::TVStand, 1, false},
+		{EHouseFurnitureType::Sofa, EHouseFurnitureType::Armchair, 1, true},
 		{EHouseFurnitureType::KitchenCounter, EHouseFurnitureType::Fridge, 1, true},
+		{EHouseFurnitureType::KitchenCounter, EHouseFurnitureType::Stove, 1, true},
 		{EHouseFurnitureType::Toilet, EHouseFurnitureType::Sink, 1, true}};
 
 	/** Places for a companion around its main piece, best first. */
-	TArray<FHouseFurniturePlacement> CompanionSpots(const FHouseGenerationSettings& S, const FHouseFurniturePlacement& Main,
+	TArray<FHouseFurniturePlacement> CompanionSpots(const FHouseGenerationSettings& S, const FBox2D& Room, const FHouseFurniturePlacement& Main,
 		int32 MainIndex, int32 RuleIndex, FRandomStream& Random)
 	{
 		const FHouseFurnitureRule& Rule = S.FurnitureRules[RuleIndex];
@@ -121,7 +126,47 @@ namespace
 		Item.QuarterTurns = Main.QuarterTurns;
 		Item.GroupAnchor = MainIndex;
 		TArray<FHouseFurniturePlacement> Spots;
-		if (Rule.Type == EHouseFurnitureType::Chair)
+		if (Rule.Type == EHouseFurnitureType::DiningChair)
+		{
+			// Two seats on each long side and one at each end, facing the table.
+			struct FSeat { int32 Side; double Offset; };
+			for (const FSeat& Seat : {FSeat{0, .25}, FSeat{0, -.25}, FSeat{2, .25}, FSeat{2, -.25}, FSeat{1, 0}, FSeat{3, 0}})
+			{
+				const int32 Outward = (Main.QuarterTurns + Seat.Side) % 4;
+				const FVector2D Out = Facing(Outward), Along(-Out.Y, Out.X);
+				const double Reach = Seat.Side % 2 ? MainSize.X : MainSize.Y;
+				Item.Center = Main.Center + Out * ((Reach + Rule.Size.Y) * 0.5 + 5) + Along * (Seat.Offset * MainSize.X);
+				Item.QuarterTurns = (Outward + 2) % 4;
+				for (const int32 Turn : {0, 1, 3})
+				{
+					Item.AccessTurns = (Outward + Turn) % 4;
+					Spots.Add(Item);
+				}
+			}
+		}
+		else if (Rule.Type == EHouseFurnitureType::TVStand)
+		{
+			// Against the wall the sofa looks at.
+			Item.QuarterTurns = (Main.QuarterTurns + 2) % 4;
+			const FVector2D Wall = Room.GetCenter() + Front * (Room.GetExtent() - FVector2D(Rule.Size.Y * 0.5));
+			for (const double Offset : {0.0, 40.0, -40.0})
+			{
+				Item.Center = (Front.X == 0 ? FVector2D(Main.Center.X, Wall.Y) : FVector2D(Wall.X, Main.Center.Y)) + Side * Offset;
+				Spots.Add(Item);
+			}
+		}
+		else if (Rule.Type == EHouseFurnitureType::Armchair)
+		{
+			// Beside the coffee table, turned towards it.
+			const int32 First = Random.RandRange(0, 1) ? 1 : 3;
+			for (const int32 Turn : {First, 4 - First})
+			{
+				Item.Center = Main.Center + Facing((Main.QuarterTurns + Turn) % 4) * ((MainSize.X + Rule.Size.Y) * 0.5 + 15) + Front * (MainSize.Y * 0.5 + 75);
+				Item.QuarterTurns = (Main.QuarterTurns + Turn + 2) % 4;
+				Spots.Add(Item);
+			}
+		}
+		else if (Rule.Type == EHouseFurnitureType::Chair)
 		{
 			// Facing the desk, in the middle if possible, and reached from behind or from either side.
 			Item.QuarterTurns = (Main.QuarterTurns + 2) % 4;
@@ -291,7 +336,7 @@ bool FHouseFurnishing::Generate(const FHouseGenerationSettings& S, FHouseLayout&
 	for (int32 RoomIndex = 0; RoomIndex < L.Rooms.Num(); ++RoomIndex)
 	{
 		const FBox2D Room = RoomBounds(S, L.Rooms[RoomIndex]);
-		auto TryArrangement = [&](FRandomStream& ArrangementRandom, bool bFullGroups, bool bCornersFirst)
+		auto TryArrangement = [&](FRandomStream& ArrangementRandom, bool bFullGroups, bool bCornersFirst, bool bBathFirst)
 		{
 			TArray<int32> RoomOrder;
 			for (int32 RuleIndex : RuleOrder)
@@ -300,6 +345,10 @@ bool FHouseFurnishing::Generate(const FHouseGenerationSettings& S, FHouseLayout&
 			{
 				return MustHave(RoomIndex, S.FurnitureRules[A].Type) && !MustHave(RoomIndex, S.FurnitureRules[B].Type);
 			});
+			// A bath only fits before the smaller pieces. The last attempt puts the toilet first, in case both cannot fit.
+			if (bBathFirst)
+				RoomOrder.StableSort([&](int32 A, int32 B)
+				{ return S.FurnitureRules[A].Type == EHouseFurnitureType::Bathtub && S.FurnitureRules[B].Type != EHouseFurnitureType::Bathtub; });
 			auto RuleFor = [&](EHouseFurnitureType Type)
 			{ return RoomOrder.IndexOfByPredicate([&](int32 I) { return S.FurnitureRules[I].Type == Type; }); };
 			// A companion never goes before its main piece, whatever the catalogue order or requirements say.
@@ -344,7 +393,8 @@ bool FHouseFurnishing::Generate(const FHouseGenerationSettings& S, FHouseLayout&
 								Candidates.Add(Item);
 							}
 					}
-					else
+					// Small kitchens have room for a table only against a wall.
+					if (!Rule.bPreferCenter || Rule.Type == EHouseFurnitureType::DiningTable)
 					{
 						for (int32 Sample = 0; Sample <= 12; ++Sample)
 						{
@@ -395,8 +445,11 @@ bool FHouseFurnishing::Generate(const FHouseGenerationSettings& S, FHouseLayout&
 					for (const FCompanion& Companion : Companions)
 					{
 						int32 Placed = 0;
-						for (const FHouseFurniturePlacement& Spot : CompanionSpots(S, Item, MainIndex, Companion.RuleIndex, ArrangementRandom))
-							if (Placed < Companion.Count && TryAdd(Spot)) ++Placed;
+						for (const FHouseFurniturePlacement& Spot : CompanionSpots(S, Room, Item, MainIndex, Companion.RuleIndex, ArrangementRandom))
+						{
+							if (Placed == Companion.Count) break;
+							if (TryAdd(Spot)) ++Placed;
+						}
 					}
 					const int32 Size = L.Furniture.Num() - MainIndex;
 					if (Size > BestGroup.Num())
@@ -429,7 +482,7 @@ bool FHouseFurnishing::Generate(const FHouseGenerationSettings& S, FHouseLayout&
 					(0x9e3779b9u * (RoomIndex + 1)) ^ (0x85ebca6bu * Attempt) ^
 					(0xc2b2ae35u * static_cast<uint32>(L.Rooms[RoomIndex].Purpose))));
 				// When the full groups push other pieces out, settle for one bedside table.
-				TryArrangement(Attempt == 0 ? Random : Retry, Attempt == 0, Attempt >= 2);
+				TryArrangement(Attempt == 0 ? Random : Retry, Attempt == 0, Attempt >= 2, Attempt + 1 < S.FurnitureArrangementAttempts);
 				++L.FurnitureArrangementsTried;
 				const auto& CurrentRoom = L.Rooms[RoomIndex];
 				auto HasType = [&](EHouseFurnitureType Type)
@@ -441,6 +494,9 @@ bool FHouseFurnishing::Generate(const FHouseGenerationSettings& S, FHouseLayout&
 					CurrentRoom.RoomType == EHouseRoomType::Bedroom && !CurrentRoom.bUnfurnished &&
 					CurrentRoom.Purpose != EHouseRoomPurpose::Office && CurrentRoom.Purpose != EHouseRoomPurpose::Storage;
 				if (bNeedsBed && !HasType(EHouseFurnitureType::Bed) && !HasType(EHouseFurnitureType::SingleBed)) ++Missing;
+				// A bath must not cost the room its sink.
+				if (HasType(EHouseFurnitureType::Bathtub) && !HasType(EHouseFurnitureType::Sink) && RuleOrder.ContainsByPredicate([&](int32 I)
+					{ return S.FurnitureRules[I].Type == EHouseFurnitureType::Sink && FHouseRoomRules::WantsFurniture(S, CurrentRoom, RoomIndex, I); })) ++Missing;
 				// Office fallback must keep its desk even if another arrangement fits more optional pieces.
 				if (CurrentRoom.Purpose == EHouseRoomPurpose::Office && !CurrentRoom.bUnfurnished && !HasType(EHouseFurnitureType::Desk)) ++Missing;
 				const int32 Skipped = L.SkippedFurnitureCount - InitialSkipped;
