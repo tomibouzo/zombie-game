@@ -90,6 +90,8 @@ bool AHouseEncounter::Prepare(ACharacter* InPlayer)
 	RequestSeed = PreparedSeed;
 	RequestedHouseSettings = HouseSettings;
 	PreparedPreset = Preset;
+	PreparedHomeState = HomeState;
+	PreparedHowItWasLeft = HowItWasLeft;
 	PreparedStyle = HouseStyle;
 	PreparedZombieCount = ZombieCount;
 	PreparedItemCount = ItemCount;
@@ -149,9 +151,18 @@ bool AHouseEncounter::BeginLayoutAttempt()
 	House->Settings = PreparedHouseSettings;
 	// Each builder invocation already tries 16 seeds. Keep the outer retry blocks disjoint.
 	House->Settings.Seed = static_cast<int32>(static_cast<uint32>(PreparedSeed) + 0x9e3779b9u * 16u * (LayoutAttempts-1));
+	House->HomeState = PreparedHomeState;
+	House->HowItWasLeft = PreparedHowItWasLeft;
 	House->Style = PreparedStyle;
 	House->bShowLabels = false;
 	House->GenerateHouse();
+	// Some office sizes have very few valid plans. Let the preset pick another size, with matching counts.
+	FString ResizeError;
+	if (!House->LastError.IsEmpty() && PreparedPreset && ResolveRequest(House->Settings.Seed, ResizeError))
+	{
+		House->Settings = PreparedHouseSettings;
+		House->GenerateHouse();
+	}
 	if (!House->LastError.IsEmpty())
 	{
 		const FString GenerationError = House->LastError;
@@ -336,9 +347,11 @@ bool AHouseEncounter::ResolveRequest(int32 Seed, FString& OutError)
 		Request = Result.Request;
 		PreparedZombieCount = Result.ZombieCount;
 		PreparedItemCount = Result.ItemCount;
+		PresetSeed = Seed;
 		PresetSummary = FString::Printf(TEXT("%s, seed %d: %s."), *PreparedPreset->GetName(), Seed, *Result.Describe());
 	}
 	Request.Seed = Seed;
+	Request.Story.Choose(PreparedHomeState, PreparedHowItWasLeft);
 	return FHouseLayoutGenerator::ResolveRanges(Request, PreparedHouseSettings, OutError);
 }
 

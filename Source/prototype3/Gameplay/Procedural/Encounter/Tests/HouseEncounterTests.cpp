@@ -793,8 +793,10 @@ bool FPresetEncounterSweepTest::RunTest(const FString&)
 			Fixture.Player->SetActorLocation(FVector(-400,-400,100));
 			auto* E = Fixture.Create(Seed);
 			E->Preset = P;
+			// Random, Good, Bad and Ruin in turn, so a chosen state also has to leave room for zombies and items.
+			E->HomeState = static_cast<EHouseRuin>(Seed % 4);
 			const bool bActive = E->Prepare(Fixture.Player) && Fixture.Activate(E);
-			FHousePresetResult R; FString Error; P->Resolve(Seed, R, Error);
+			FHousePresetResult R; FString Error; P->Resolve(E->PresetSeed, R, Error);
 			if (!bActive)
 			{
 				++Failures;
@@ -807,6 +809,7 @@ bool FPresetEncounterSweepTest::RunTest(const FString&)
 				TestEqual(TEXT("Preset item count spawned"), E->Items.Num(), R.ItemCount);
 				TestEqual(TEXT("Preset footprint used"), E->House->Layout.FootprintCells, FIntPoint(R.WidthCells, R.DepthCells));
 				TestFalse(TEXT("Preset summary reported"), E->PresetSummary.IsEmpty());
+				TestTrue(TEXT("Chosen home state used"), E->HomeState == EHouseRuin::None || E->House->Layout.Ruin == E->HomeState);
 			}
 			E->Destroy();
 		}

@@ -187,6 +187,7 @@ void AHouseGenerator::GenerateHouse()
 		}
 		Request = PresetResult.Request;
 	}
+	Request.Story.Choose(HomeState, HowItWasLeft);
 	const FHouseFurniturePalette* Palette = Style && Request.Household.Profile != EHouseholdProfile::None ?
 		Style->HouseholdPalettes.Find(Request.Household.FurnitureStyle) : nullptr;
 	if (Style)

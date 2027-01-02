@@ -344,10 +344,13 @@ Every planned building gets one event and one level of ruin, picked by its seed 
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| Event | Picked By Seed | Left In A Rush or Struggle; choose one to see it |
-| Ruin | Picked By Seed | Well Kept, Decayed or Falling Apart; choose one to see it |
 | Struggle Share | 0.4 | Two of five buildings had a struggle, the rest were left in a rush |
 | Well Kept / Decayed / Falling Apart Share | 1 / 3 / 2 | Out of six buildings, as if about six months had passed |
+
+Choose them yourself with **Home State** (Random, Good, Bad, Ruin) and **How It Was Left** (Random, Left In A
+Rush, Struggle), the two dropdowns under Preset on the House Builder and the encounter. They work with or
+without a preset and keep the same building for the same seed. Good is well kept, Bad is decayed and Ruin is
+falling apart; Random uses the shares above.
 
 - **Left in a rush:** pushed chairs, clothes in front of wardrobes and beds, a forgotten bag, papers.
 - **Struggle:** overturned chairs, tables and shelves, blood with a drag trail in one room, boarded windows.

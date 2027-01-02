@@ -37,7 +37,7 @@ Select the encounter (or a standalone House Builder) and pick one asset in
 the **Preset** dropdown. Only one preset is active at a time; **None (Custom)**
 uses the actor's own controls. With a preset selected, generation reads only **Seed**
 from House Settings; Zombie Count and Item Count are greyed out because the preset
-decides them. Choosing None (Custom), or the reset arrow beside Preset, switches
+decides them. **Home State** and **How It Was Left** also apply on top of a preset. Choosing None (Custom), or the reset arrow beside Preset, switches
 to Custom starting from that preset's
 values: its fixed settings and size ranges, the midpoint connection chance and
 density, and the population at the midpoint size. Save the map to keep the choice.

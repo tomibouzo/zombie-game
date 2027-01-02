@@ -41,6 +41,37 @@ bool HouseEncounterPlacement::ClearCapsule(UWorld* World, FVector Feet, float Ra
 		FCollisionShape::MakeCapsule(Radius + 2, HalfHeight), Query);
 }
 
+namespace
+{
+/** Walks a capsule towards Goal, sliding round corners as characters do. Navmesh paths can cut a corner by a few
+ * centimetres, most of all beside crooked furniture. Every step is swept, so a blocked way still fails. */
+bool Walk(UWorld* World, FVector& Position, const FVector& Goal, bool bExact, const FCollisionShape& Capsule,
+	const FCollisionQueryParams& Query, FHitResult& Hit)
+{
+	constexpr int32 MaxSlides = 8;
+	constexpr float Aside = 12, CloseEnough = 30;
+	for (int32 Slide = 0; ; ++Slide)
+	{
+		if (!World->SweepSingleByObjectType(Hit, Position, Goal, FQuat::Identity, EncounterObjects(), Capsule, Query))
+		{ Position = Goal; return true; }
+		// A corner of the path may itself be too near the obstacle; passing beside it is enough.
+		if (!bExact && !Hit.bStartPenetrating && FVector::Dist2D(Hit.Location, Goal) < CloseEnough)
+		{
+			FHitResult Ignored;
+			const FVector Stop = Hit.Location + Hit.ImpactNormal.GetSafeNormal2D() * 2;
+			if (!World->SweepSingleByObjectType(Ignored, Position, Stop, FQuat::Identity, EncounterObjects(), Capsule, Query))
+			{ Position = Stop; return true; }
+		}
+		const FVector Away = Hit.ImpactNormal.GetSafeNormal2D();
+		if (Slide == MaxSlides || Hit.bStartPenetrating || Away.IsNearlyZero()) return false;
+		const FVector Beside = Hit.Location + Away * Aside;
+		FHitResult Blocked;
+		if (World->SweepSingleByObjectType(Blocked, Position, Beside, FQuat::Identity, EncounterObjects(), Capsule, Query)) return false;
+		Position = Beside;
+	}
+}
+}
+
 bool HouseEncounterPlacement::Reachable(UWorld* World, FVector From, FVector To, float Radius, float HalfHeight, const AActor* Ignored, FString* Error)
 {
 	auto Fail = [Error](const FString& Reason) { if (Error) *Error = Reason; return false; };
@@ -63,10 +94,8 @@ bool HouseEncounterPlacement::Reachable(UWorld* World, FVector From, FVector To,
 		if (FMath::Abs(Next.Z - From.Z) > 25) return Fail(TEXT("Path leaves the supported floor height."));
 		Next.Z = Previous.Z;
 		FHitResult Hit;
-		if (World->SweepSingleByObjectType(Hit, Previous, Next, FQuat::Identity, EncounterObjects(),
-			FCollisionShape::MakeCapsule(Radius, HalfHeight), Query))
+		if (!Walk(World, Previous, Next, I == Path->PathPoints.Num(), FCollisionShape::MakeCapsule(Radius, HalfHeight), Query, Hit))
 			return Fail(FString::Printf(TEXT("Path capsule hits %s (%s)."), *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent())));
-		Previous = Next;
 	}
 	return true;
 }

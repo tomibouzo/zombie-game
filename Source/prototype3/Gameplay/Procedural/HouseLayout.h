@@ -180,7 +180,7 @@ enum class EHouseFurnitureType : uint8
 UENUM(BlueprintType)
 enum class EHouseEvent : uint8
 {
-	None UMETA(DisplayName="Picked By Seed"),
+	None UMETA(DisplayName="Random"),
 	LeftInARush,
 	Struggle
 };
@@ -189,10 +189,10 @@ enum class EHouseEvent : uint8
 UENUM(BlueprintType)
 enum class EHouseRuin : uint8
 {
-	None UMETA(DisplayName="Picked By Seed"),
-	WellKept,
-	Decayed,
-	FallingApart
+	None UMETA(DisplayName="Random"),
+	WellKept UMETA(DisplayName="Good"),
+	Decayed UMETA(DisplayName="Bad"),
+	FallingApart UMETA(DisplayName="Ruin")
 };
 
 UENUM(BlueprintType)
@@ -227,10 +227,10 @@ struct PROTOTYPE3_API FHouseStorySettings
 	/** Original Random Layout never gets a story. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
 	bool bTellStory = true;
-	/** Choose one to see it, or let the seed pick using the shares below. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story", meta=(EditCondition="bTellStory"))
+	/** Set by How It Was Left and Home State on the builder or encounter. Random lets the seed pick using the shares below. */
+	UPROPERTY(BlueprintReadWrite, Category="Story")
 	EHouseEvent Event = EHouseEvent::None;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story", meta=(EditCondition="bTellStory"))
+	UPROPERTY(BlueprintReadWrite, Category="Story")
 	EHouseRuin Ruin = EHouseRuin::None;
 	/** Share of buildings where a struggle happened. The rest were left in a rush. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story", meta=(ClampMin="0", ClampMax="1", EditCondition="bTellStory"))
@@ -242,6 +242,9 @@ struct PROTOTYPE3_API FHouseStorySettings
 	float DecayedShare = 3;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story", meta=(ClampMin="0", ClampMax="100", EditCondition="bTellStory"))
 	float FallingApartShare = 2;
+
+	/** The builder's or encounter's choices replace any saved here, so there is only one place to set them. */
+	void Choose(EHouseRuin State, EHouseEvent HowItWasLeft) { Ruin = State; Event = HowItWasLeft; }
 };
 
 /** Labels select rooms without changing their physical type or household purpose. */

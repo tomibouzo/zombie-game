@@ -29,6 +29,11 @@ public:
 	/** Optional building model. When set, the preset's fixed values and seed-resolved ranges replace House Settings
 	 * (only Seed is read) and decide Zombie/Item Count. Clear it to use Custom controls, starting from this preset. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter") TObjectPtr<UHouseGenerationPreset> Preset;
+	/** How far the building has decayed. Good: little decay. Bad: about six months of it. Ruin: falling apart.
+	 * Random picks by seed: out of six, one is good, three are bad and two are ruins. Works with or without a preset. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter") EHouseRuin HomeState = EHouseRuin::None;
+	/** Random picks by seed: out of five, three were left in a rush and two had a struggle. Works with or without a preset. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter") EHouseEvent HowItWasLeft = EHouseEvent::None;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter") FHouseGenerationSettings HouseSettings;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter") TObjectPtr<UHouseStyle> HouseStyle;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter", meta=(ClampMin="0", ClampMax="32", EditCondition="Preset == nullptr")) int32 ZombieCount = 3;
@@ -45,6 +50,8 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Encounter|Result") FString GenerationStatus;
 	/** Values the preset resolved for the current request seed; empty when using Custom controls. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Encounter|Result") FString PresetSummary;
+	/** Seed behind those values. Differs from Request Seed when the first size could not give a second arrangement. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Encounter|Result") int32 PresetSeed = 0;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Encounter|Result") FHouseEncounterPlacement Placement;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Encounter|Result") FHouseEncounterPlacementReport PlacementReport;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Encounter|Result") FHouseExitDecision ExitDecision;
@@ -79,6 +86,8 @@ private:
 	/** Resolve the request for Seed: preset values and counts, or the snapshotted Custom controls. */
 	bool ResolveRequest(int32 Seed, FString& OutError);
 	FHouseGenerationSettings RequestedHouseSettings;
+	EHouseRuin PreparedHomeState = EHouseRuin::None;
+	EHouseEvent PreparedHowItWasLeft = EHouseEvent::None;
 	FHouseGenerationSettings PreparedHouseSettings;
 	uint32 RetryNumber = 0;
 	bool bRetryAllowed = false;

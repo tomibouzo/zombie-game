@@ -86,6 +86,24 @@ bool FHousePresetResolutionTest::RunTest(const FString&)
 	TestEqual(TEXT("Builder room count is the seed-resolved count"), Builder->Layout.Rooms.Num(), Expected.RoomCount);
 	TestTrue(TEXT("Builder controls are unchanged"), FHouseGenerationSettings::StaticStruct()->CompareScriptStruct(&Before, &Builder->Settings, 0));
 
+	// The state choices work on top of a preset and change nothing else about the building.
+	for (const EHouseRuin State : {EHouseRuin::WellKept, EHouseRuin::Decayed, EHouseRuin::FallingApart})
+	{
+		Builder->HomeState = State;
+		Builder->HowItWasLeft = EHouseEvent::Struggle;
+		Builder->GenerateHouse();
+		TestTrue(TEXT("Chosen home state and event are used"), Builder->Layout.Ruin == State && Builder->Layout.Event == EHouseEvent::Struggle);
+		TestEqual(TEXT("Chosen state keeps the same building"), Builder->Layout.Rooms.Num(), Expected.RoomCount);
+	}
+
+	Builder->Preset = nullptr;
+	Builder->HomeState = EHouseRuin::None;
+	Builder->HowItWasLeft = EHouseEvent::None;
+	Builder->Settings.Story.Ruin = EHouseRuin::FallingApart;
+	Builder->GenerateHouse();
+	TestTrue(TEXT("Random ignores a choice saved by an older version"), Builder->GeneratedSettings.Story.Ruin == EHouseRuin::None);
+	Builder->Settings.Story.Ruin = EHouseRuin::None;
+
 	// Clearing a preset in Details switches to Custom, starting from that preset's values.
 	AHouseEncounter* Encounter = World->SpawnActor<AHouseEncounter>();
 	Encounter->HouseSettings.Seed = 99; Encounter->ZombieCount = 15; Encounter->ItemCount = 23;

@@ -31,6 +31,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="House")
 	TObjectPtr<UHouseGenerationPreset> Preset;
 
+	/** How far the building has decayed. Good: little decay. Bad: about six months of it. Ruin: falling apart.
+	 * Random picks by seed: out of six, one is good, three are bad and two are ruins. Works with or without a preset. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="House")
+	EHouseRuin HomeState = EHouseRuin::None;
+	/** Random picks by seed: out of five, three were left in a rush and two had a struggle. Works with or without a preset. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="House")
+	EHouseEvent HowItWasLeft = EHouseEvent::None;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="House Controls", meta=(ShowOnlyInnerProperties))
 	FHouseGenerationSettings Settings;
 
