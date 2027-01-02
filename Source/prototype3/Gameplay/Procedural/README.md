@@ -230,10 +230,27 @@ omit eligible pieces. A compact plan does not by itself certify authored furnitu
 
 ## Implementation
 
-`HouseLayout.h/.cpp` owns the data and pure generator. It splits integer rectangles while
-preserving capacity for the requested room count, enumerates each shared/exterior boundary once,
-selects an entrance, and connects rooms through a randomized spanning tree of usable boundaries.
-Optional extra doors and exterior windows follow. Attempts are bounded to 64; invalid inputs
+`FHouseLayoutGenerator::Generate` in `HouseLayoutGenerator.cpp` is the main building generator. It only
+lists the steps, and each step is a separate part with one job:
+
+| Step | Part |
+| --- | --- |
+| 1. Rooms, walls and doors | The building type's plan (`HouseBuildingType`) |
+| 2. Who lives there and room purposes | `HouseHousehold` |
+| 3. Room tags and spawn permissions | `HouseRoomRules` |
+| 4. Windows | `HouseWindows` |
+| 5. Furniture | `HouseFurnishing` |
+| 6. Measurements and final check | `HouseNavigation`, `HouseSizing`, `HouseLayoutValidation.cpp` |
+
+Only step 1 depends on the kind of building. `HouseBuildingType.cpp` lists the kinds: planned house
+(`HouseResidentialPlan`), office (`HouseOfficePlan`) and the original random layout (`HouseOriginalPlan`).
+Each entry holds its plan, the room behind the front door and its room check. To add a building type,
+write its plan and add one entry; its settings limits are in `HouseNavigation::ValidateSettings`.
+
+`HouseLayout.h/.cpp` holds the data and default settings. `HouseWalls` lists each shared/exterior boundary
+once and opens planned doors. The original random layout splits integer rectangles while preserving
+capacity for the requested room count, then selects an entrance and connects rooms through a randomized
+spanning tree of usable boundaries. Attempts are bounded to 64; invalid inputs
 and unsatisfied layouts report errors instead of spawning partial geometry.
 
 `HouseNavigation.h/.cpp` validates the doorway graph and measures shortest door distances.
