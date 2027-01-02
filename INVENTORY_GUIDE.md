@@ -119,7 +119,19 @@ The isolated geometry laboratory retains its B add-bandage test control.
 Primary and secondary execute only the matching item contract slot. A missing
 slot does nothing. With empty hands, primary retains the existing punch.
 **Knife:** primary slashes. Hold it to keep slashing. Stand upright and have stamina, as for the punch.
-**Guns:** primary fires, hold secondary to aim, R reloads. Aiming is steadier and slows the player to a walk.
+**Guns:** primary fires, hold secondary to aim, R reloads. Aiming is precise and slows the player to a walk.
+A gun always points ahead, ready to fire, except while sprinting: it is lowered then, cannot fire, and needs 0.25 s
+to come back up. Without aiming, each shot lands somewhere in a cone around the centre of the view:
+
+| Cone, degrees from the centre | Standing | Walking | Running | Each shot adds | Most added | Aimed |
+| --- | --- | --- | --- | --- | --- | --- |
+| Pistol | 2 | 3.5 | 6 | 0.6 | 3 | 0.25 |
+| MP7 | 3 | 4.5 | 7 | 0.3 | 5 | 0.3 |
+| M4 | 3.5 | 6 | 9.5 | 0.6 | 6 | 0.2 |
+| Pump shotgun | 4.5 | 6 | 8 | 1.5 | 3 | 3 (its pellets always spread) |
+
+The cone narrows again when the firing stops. Shots also widen the aim, by a fifth as much.
+
 The distances at which shots attract zombies are a temporary rule until the stealth rework.
 
 | Gun | Ammunition | Rounds | Damage (a zombie has 60) | Fires | Heard from |

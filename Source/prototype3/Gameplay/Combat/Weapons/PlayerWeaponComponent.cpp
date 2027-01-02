@@ -40,14 +40,16 @@ struct FGunLook
 	FName Id;
 	/** In the model's own space: forward, right, up. */
 	FVector Grip, Muzzle;
-	/** In camera space, like the model: forward, right, up. */
+	/** In camera space, like the model: forward, right, up. UpdateSights keeps it exact. */
 	FVector Eye;
+	/** The top of the front sight, in the model's own space. For the pistol, seen from its muzzle. */
+	FVector Sight;
 };
 const FGunLook GunLooks[] = {
-	{ PistolId, FVector::ZeroVector, FVector::ZeroVector, FVector(0, 10.95, 1.8) },
-	{ TEXT("MP7"), FVector(-4, 0, 2), FVector(22, 0, 7.3), FVector(0, 9.95, -2.4) },
-	{ TEXT("M4"), FVector(-16, 0, .5), FVector(43, 0, 7.2), FVector(0, 9.95, -1) },
-	{ TEXT("PumpShotgun"), FVector(-17, 0, -.5), FVector(48.5, 0, 5.4), FVector(0, 9.95, -5.3) } };
+	{ PistolId, FVector::ZeroVector, FVector::ZeroVector, FVector(0, 10.95, 1.8), FVector(0, 0, 4.4) },
+	{ TEXT("MP7"), FVector(-4, 0, 2), FVector(22, 0, 7.3), FVector(0, 9.95, -2.4), FVector(10, 0, 12.4) },
+	{ TEXT("M4"), FVector(-16, 0, .5), FVector(43, 0, 7.2), FVector(0, 9.95, -1), FVector(23.1, 0, 13.4) },
+	{ TEXT("PumpShotgun"), FVector(-17, 0, -.5), FVector(48.5, 0, 5.4), FVector(0, 9.95, -5.3), FVector(45.5, 0, 7.8) } };
 const FGunLook& GunLook(FName Id)
 {
 	for (const FGunLook& Look : GunLooks) if (Look.Id == Id) return Look;
@@ -59,6 +61,12 @@ FTransform GunGrip(FName Id)
 {
 	return FTransform(GunInSocket, -GunInSocket.RotateVector(GunLook(Id).Grip));
 }
+/** After a sprint the gun needs this long to point ahead again. */
+constexpr float SprintReadySeconds = .25f;
+/** The eye and the hand follow the sights slowly enough that the kick of a shot stays visible. */
+constexpr float SightFollow = 12.f, MaxSightShift = 4.f, MaxSightTurn = 10.f;
+/** How fast the shot cone follows a change of pace, in degrees per second. */
+constexpr float MoveSpreadRate = 15.f;
 /** Working the pump: when it starts after a shot, how long it takes, and how far it slides. */
 constexpr float PumpDelay = .25f, PumpSeconds = .45f, PumpTravel = 7.f;
 
@@ -112,6 +120,7 @@ UPlayerWeaponComponent::UPlayerWeaponComponent()
 	Find(DryFireClip, TEXT("/Game/Weapons/Pistol/Anims/AS_Pistol_DryFire.AS_Pistol_DryFire"));
 	Find(ReloadClip, TEXT("/Game/Weapons/Pistol/Anims/AS_Pistol_Reload.AS_Pistol_Reload"));
 	Find(PistolDrawClip, TEXT("/Game/Weapons/Pistol/Anims/AS_Pistol_Draw.AS_Pistol_Draw"));
+	Find(PistolSprintClip, TEXT("/Game/Weapons/Pistol/Anims/AS_Pistol_Sprint.AS_Pistol_Sprint"));
 	Find(KnifeDrawClip, TEXT("/Game/Weapons/Knife/Anims/AS_Knife_Draw.AS_Knife_Draw"));
 	Find(KnifeReadyClip, TEXT("/Game/Weapons/Knife/Anims/AS_Knife_Ready.AS_Knife_Ready"));
 	Find(SlashClip, TEXT("/Game/Weapons/Knife/Anims/AS_Knife_Slash.AS_Knife_Slash"));
@@ -238,6 +247,8 @@ void UPlayerWeaponComponent::RefreshHeldItem()
 	CancelActions();
 	HeldDefinition = NewDefinition;
 	PumpTime = -1;
+	ShotSpread = 0;
+	SightTurn = FQuat::Identity;
 	Weapon = NewWeapon;
 	WeaponItem = NewItem;
 	ShowItem(bHeld && Weapon == EHeldWeapon::None ? Entry.Item.Definition->ItemId : NAME_None);
@@ -262,6 +273,7 @@ void UPlayerWeaponComponent::ShowItem(FName ItemId)
 {
 	for (UStaticMeshComponent* Part : ItemParts) if (Part) Part->DestroyComponent();
 	ItemParts.Reset();
+	PartPlaces.Reset();
 	HeldItemId = ItemId;
 	bShowingUse = false;
 	if (ItemId.IsNone()) return;
@@ -280,12 +292,12 @@ void UPlayerWeaponComponent::ShowGun()
 {
 	const FName Id = HeldDefinition->ItemId;
 	const FGunLook& Look = GunLook(Id);
-	EyeOffset = Look.Eye;
+	EyeOffset = SightEye = Look.Eye;
 	AimSeconds = HeldDefinition->Gun.AimSeconds;
 	AimZoom = HeldDefinition->Gun.AimZoom;
 	if (Id == PistolId)
 	{
-		GunHoldClip = nullptr; GunDrawClip = PistolDrawClip; GunFireClip = FireClip; GunReloadClip = ReloadClip;
+		GunHoldClip = nullptr; GunSprintClip = PistolSprintClip; GunDrawClip = PistolDrawClip; GunFireClip = FireClip; GunReloadClip = ReloadClip;
 		MuzzleFlash->AttachToComponent(PistolView, FAttachmentTransformRules::SnapToTargetNotIncludingScale, MuzzleSocket);
 		return;
 	}
@@ -294,13 +306,14 @@ void UPlayerWeaponComponent::ShowGun()
 		const FString Asset = FString::Printf(TEXT("AS_%s_%s"), *Id.ToString(), Name);
 		return LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("/Game/Weapons/%s/Anims/%s.%s"), *Id.ToString(), *Asset, *Asset));
 	};
-	GunHoldClip = Clip(TEXT("Hold")); GunDrawClip = Clip(TEXT("Draw")); GunFireClip = Clip(TEXT("Fire")); GunReloadClip = Clip(TEXT("Reload"));
+	GunHoldClip = Clip(TEXT("Hold")); GunSprintClip = Clip(TEXT("Sprint")); GunDrawClip = Clip(TEXT("Draw")); GunFireClip = Clip(TEXT("Fire")); GunReloadClip = Clip(TEXT("Reload"));
 	const FTransform Grip = GunGrip(Id);
 	for (const bool bView : { true, false })
 		for (UStaticMeshComponent* Part : ADroppedItem::AddModel(GetOwner(), bView ? Character->GetFirstPersonMesh() : Character->GetMesh(), GripSocket, Id, Grip))
 		{
 			ShowTo(Part, bView);
 			ItemParts.Add(Part);
+			PartPlaces.Add(Part->GetRelativeTransform());
 		}
 	MuzzleFlash->AttachToComponent(Character->GetFirstPersonMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, GripSocket);
 	MuzzleFlash->SetRelativeLocation(Grip.TransformPosition(Look.Muzzle));
@@ -323,8 +336,12 @@ void UPlayerWeaponComponent::UpdateGunParts()
 	const float Phase = PumpTime < PumpDelay ? 0.f : FMath::Clamp((PumpTime - PumpDelay) / PumpSeconds, 0.f, 1.f);
 	const FTransform Grip = GunGrip(HeldDefinition->ItemId);
 	const FVector Slide = Grip.TransformVector(FVector(-PumpTravel * FMath::Sin(Phase * PI), 0, 0));
-	for (UStaticMeshComponent* Part : ItemParts)
-		if (Part && Part->GetName().StartsWith(TEXT("Pump"))) Part->SetRelativeLocation(Grip.TransformPosition(ADroppedItem::PumpRest()) + Slide);
+	for (int32 Index = 0; Index < PartPlaces.Num(); ++Index)
+		if (ItemParts[Index] && ItemParts[Index]->GetName().StartsWith(TEXT("Pump")))
+		{
+			PartPlaces[Index].SetLocation(Grip.TransformPosition(ADroppedItem::PumpRest()) + Slide);
+			ItemParts[Index]->SetRelativeLocation(PartPlaces[Index].GetLocation());
+		}
 }
 
 void UPlayerWeaponComponent::UpdateItemUse()
@@ -376,11 +393,16 @@ void UPlayerWeaponComponent::UpdateArmPitch()
 void UPlayerWeaponComponent::KeepReady()
 {
 	UAnimInstance* Anim = Character->GetFirstPersonMesh()->GetAnimInstance();
-	UAnimSequence* Ready = Weapon == EHeldWeapon::Knife ? KnifeReadyClip.Get() : Weapon == EHeldWeapon::Gun ? GunHoldClip.Get() : HeldItemId.IsNone() ? nullptr
+	if (!Anim) return;
+	UAnimSequence* Ready = Weapon == EHeldWeapon::Knife ? KnifeReadyClip.Get()
+		: Weapon == EHeldWeapon::Gun ? (Character->IsSprinting() ? GunSprintClip.Get() : GunHoldClip.Get()) : HeldItemId.IsNone() ? nullptr
 		: HeldItemId == FlashlightId ? FlashlightHoldClip.Get() : ItemHoldClip.Get();
 	// Every other arm clip starts and ends in this pose, so it takes over while they blend out.
-	if (Anim && Ready && !Anim->GetCurrentActiveMontage())
-		Anim->PlaySlotAnimationAsDynamicMontage(Ready, ArmsSlot, .08f, .08f, 1.f, 100);
+	UAnimMontage* Playing = Anim->GetCurrentActiveMontage();
+	if (Playing && (Playing != ReadyMontage || Ready == ReadyClip)) return;
+	ReadyClip = Ready;
+	if (Ready) ReadyMontage = Anim->PlaySlotAnimationAsDynamicMontage(Ready, ArmsSlot, Playing ? .2f : .08f, .08f, 1.f, 100);
+	else if (Playing) Anim->Montage_Stop(.2f, Playing);
 }
 
 void UPlayerWeaponComponent::PlayKnifeSlash(float Seconds)
@@ -429,7 +451,7 @@ bool UPlayerWeaponComponent::TryFire()
 {
 	RefreshHeldItem();
 	UWorld* World = GetWorld();
-	if (!World || Weapon != EHeldWeapon::Gun || !Character->IsAlive() || Use->IsBackpackActive() || ReadyIn > 0 || IsReloading()) return false;
+	if (!World || Weapon != EHeldWeapon::Gun || !Character->IsAlive() || Use->IsBackpackActive() || Character->IsSprinting() || ReadyIn > 0 || IsReloading()) return false;
 	const FGunStats& Stats = HeldDefinition->Gun;
 	const int32 Rounds = GetLoadedRounds();
 	ReadyIn = FMath::Max(Stats.FireInterval, .03f);
@@ -446,7 +468,7 @@ bool UPlayerWeaponComponent::TryFire()
 	if (!Use->Inventory->SetLoadedRounds(WeaponItem, Rounds - 1)) return false;
 
 	const FTransform View = ViewTransform();
-	const float Spread = FMath::Lerp(Stats.HipSpread + (Character->GetVelocity().SizeSquared2D() > 1.f ? Stats.MovingSpread : 0.f), Stats.AimSpread, AimAlpha);
+	const float Spread = GetSpread();
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(PlayerShot), false, Character);
 	const FVector Start = View.GetLocation();
 	// Pellets that reach the same target count as one hit, so together they can stagger it.
@@ -470,6 +492,8 @@ bool UPlayerWeaponComponent::TryFire()
 	}
 	// Kept past the damage below, which may put the gun away.
 	const float Loudness = Stats.Loudness, Recoil = Stats.RecoilPitch;
+	ShotSpread = FMath::Min(ShotSpread + Stats.SpreadPerShot, Stats.MaxShotSpread);
+	SinceShot = 0;
 	PlayArms(GunFireClip, GunFireClip ? GunFireClip->GetPlayLength() : 0, .02f, .1f);
 	PumpTime = 0;
 	if (FireSound) UGameplayStatics::PlaySoundAtLocation(this, FireSound, MuzzleFlash->GetComponentLocation(), .8f, Stats.SoundPitch);
@@ -572,6 +596,55 @@ void UPlayerWeaponComponent::SetMagazineVisible(bool bVisible)
 		if (Part && Weapon == EHeldWeapon::Gun && Part->GetName().StartsWith(TEXT("Magazine"))) Part->SetVisibility(bVisible);
 }
 
+float UPlayerWeaponComponent::GetSpread() const
+{
+	if (Weapon != EHeldWeapon::Gun || !HeldDefinition) return 0;
+	const FGunStats& Stats = HeldDefinition->Gun;
+	return FMath::Max(0.f, FMath::Lerp(Stats.HipSpread + MoveSpread, Stats.AimSpread, AimAlpha) + ShotSpread * FMath::Lerp(1.f, Stats.AimedShotSpread, AimAlpha));
+}
+
+void UPlayerWeaponComponent::UpdateSpread(float Seconds)
+{
+	if (Weapon != EHeldWeapon::Gun || !HeldDefinition) { MoveSpread = ShotSpread = 0; return; }
+	const FGunStats& Stats = HeldDefinition->Gun;
+	const bool bMoving = Character->GetVelocity().SizeSquared2D() > 1.f, bFast = Character->IsRunning() || Character->IsSprinting();
+	MoveSpread = FMath::FInterpConstantTo(MoveSpread, !bMoving ? 0.f : bFast ? Stats.RunningSpread : Stats.MovingSpread, Seconds, MoveSpreadRate);
+	SinceShot += Seconds;
+	// It narrows only after the gun could have fired again, so a held trigger keeps widening it.
+	if (SinceShot > Stats.FireInterval + .05f) ShotSpread = FMath::Max(0.f, ShotSpread - Stats.SpreadRecovery * Seconds);
+}
+
+void UPlayerWeaponComponent::UpdateSights(float Seconds)
+{
+	if (Weapon != EHeldWeapon::Gun || !HeldDefinition) return;
+	const FGunLook& Look = GunLook(HeldDefinition->ItemId);
+	const bool bPistol = Look.Id == PistolId;
+	const auto* Camera = Character->GetFirstPersonCameraComponent();
+	const FTransform View(Character->GetController() ? Character->GetControlRotation().Quaternion() : Camera->GetComponentQuat(), Camera->GetComponentLocation());
+	const FTransform Socket = Character->GetFirstPersonMesh()->GetSocketTransform(GripSocket);
+	FTransform Model = GunGrip(Look.Id);
+	if (bPistol)
+	{
+		PistolView->SetRelativeRotation(FQuat::Identity);
+		Model = PistolView->GetSocketTransform(MuzzleSocket).GetRelativeTransform(Socket);
+	}
+	// Turn the gun in the hand until it points where the player looks. The body's own arms lag behind steep views.
+	const FVector Barrel = Socket.InverseTransformVectorNoScale(View.GetUnitAxis(EAxis::X)), Now = Model.GetUnitAxis(EAxis::X);
+	FQuat Turn = FQuat::FindBetweenNormals(Now, Barrel);
+	if (Turn.GetAngle() > FMath::DegreesToRadians(MaxSightTurn)) Turn = FQuat(Turn.GetRotationAxis(), FMath::DegreesToRadians(MaxSightTurn));
+	const float Alpha = FMath::SmoothStep(0.f, 1.f, AimAlpha);
+	SightTurn = Alpha <= 0 ? Turn : FMath::QInterpTo(SightTurn, Turn, Seconds, SightFollow);
+	const FQuat Applied = FQuat::Slerp(FQuat::Identity, SightTurn, Alpha);
+	if (bPistol) PistolView->SetRelativeRotation(Applied);
+	else for (int32 Index = 0; Index < PartPlaces.Num(); ++Index)
+		if (ItemParts[Index] && ItemParts[Index]->FirstPersonPrimitiveType == EFirstPersonPrimitiveType::FirstPerson)
+			ItemParts[Index]->SetRelativeTransform(PartPlaces[Index] * FTransform(Applied));
+	// Then put the eye behind the front sight.
+	const FVector Sight = View.InverseTransformPosition(Socket.TransformPosition(Applied.RotateVector(Model.TransformPosition(Look.Sight))));
+	const FVector Eye = EyeOffset + (FVector(0, Sight.Y, Sight.Z) - EyeOffset).GetClampedToMaxSize(MaxSightShift);
+	SightEye = Alpha <= 0 ? Eye : FMath::VInterpTo(SightEye, Eye, Seconds, SightFollow);
+}
+
 void UPlayerWeaponComponent::UpdateCamera(float Seconds)
 {
 	auto* Camera = Character->GetFirstPersonCameraComponent();
@@ -584,12 +657,13 @@ void UPlayerWeaponComponent::UpdateCamera(float Seconds)
 	EyeCorrection = FMath::VInterpTo(EyeCorrection, FVector::ZeroVector, Seconds, 12.f);
 	if (EyeCorrection.SizeSquared() < .0001f) EyeCorrection = FVector::ZeroVector;
 	AimAlpha = FMath::FInterpConstantTo(AimAlpha, IsAiming() ? 1.f : 0.f, Seconds, 1.f / FMath::Max(AimSeconds, .01f));
+	UpdateSights(Seconds);
 	const float Alpha = FMath::SmoothStep(0.f, 1.f, AimAlpha);
 	Camera->ClearAdditiveOffset();
 	Camera->SetFirstPersonFieldOfView(BaseViewModelFOV - Alpha * AimZoom * .5f);
 	if (Alpha <= 0 && EyeCorrection.IsZero()) return;
 	const FQuat ViewRotation = Character->GetController() ? Character->GetControlRotation().Quaternion() : Camera->GetComponentQuat();
-	Camera->AddAdditiveOffset(FTransform(ViewRotation.UnrotateVector(EyeCorrection) + EyeOffset * Alpha), -AimZoom * Alpha);
+	Camera->AddAdditiveOffset(FTransform(ViewRotation.UnrotateVector(EyeCorrection) + SightEye * Alpha), -AimZoom * Alpha);
 }
 
 void UPlayerWeaponComponent::Advance(float Seconds)
@@ -605,6 +679,7 @@ void UPlayerWeaponComponent::Advance(float Seconds)
 		Wait += ReadyIn;
 	}
 	ReadyIn = FMath::Max(0.f, Wait);
+	if (Weapon == EHeldWeapon::Gun && Character->IsSprinting()) ReadyIn = FMath::Max(ReadyIn, SprintReadySeconds);
 	if (PumpTime >= 0 && (PumpTime += Seconds) > PumpDelay + PumpSeconds) PumpTime = -1;
 	if (FlashRemaining > 0 && (FlashRemaining -= Seconds) <= 0) MuzzleFlash->SetVisibility(false);
 	if (IsReloading())
@@ -616,6 +691,7 @@ void UPlayerWeaponComponent::Advance(float Seconds)
 	UpdateItemUse();
 	KeepReady();
 	UpdateArmPitch();
+	UpdateSpread(Seconds);
 	UpdateCamera(Seconds);
 	PointLight();
 }

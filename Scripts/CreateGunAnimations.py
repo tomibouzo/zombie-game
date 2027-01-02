@@ -34,6 +34,9 @@ def rotate(rotation, v):
 UNDER = left_hand(vec(.8, .45, .3), vec(-.4, .85, .1))
 FIST = left_hand(vec(.45, .9, 0), vec(0, 0, 1))
 POUCH = vec(-15, 22, -42)
+# While sprinting, a long gun is carried across the body with its barrel low and to the left.
+# A gun with "lift" is held that much higher: the shotgun has no tall sights that would stay in view.
+SPRINT = dict(move=(3, -3, -1), pitch=-14, yaw=-38)
 
 # grip: the model's grip point (forward, up). hand: the right wrist, from the head (right, forward, up).
 # support and load: where the left palm goes, in the model's space (forward, up). gap: how far the palm's
@@ -41,7 +44,7 @@ POUCH = vec(-15, 22, -42)
 GUNS = {
     "MP7": dict(grip=(-4, 2), hand=(12, 27, -16), support=(9, 0), rotation=FIST, gap=1.5, load=(-4, -12), seconds=2.2, fire=.1, kick=1.0),
     "M4": dict(grip=(-16, .5), hand=(12, 22, -17), support=(7, 6), rotation=UNDER, gap=4, load=(-4, -11), seconds=2.5, fire=.14, kick=1.6),
-    "PumpShotgun": dict(grip=(-17, -.5), hand=(12, 20, -17), support=(4, 2.2), rotation=UNDER, gap=4, load=(-6, -2), seconds=.6, fire=.75, kick=4.0),
+    "PumpShotgun": dict(grip=(-17, -.5), hand=(12, 20, -17), support=(4, 2.2), rotation=UNDER, gap=4, load=(-6, -2), seconds=.6, fire=.75, kick=4.0, lift=7),
 }
 
 
@@ -57,13 +60,26 @@ def use_hand_placement():
         unreal.log("Reparented " + path)
 
 
+def build_pistol_sprint(aim, poses):
+    """Both hands lower the pistol together, so it stays between them."""
+    rest = W.ViewPose(aim, poses["pistol"])
+    bones = {b: rest.local(b) for b in rest.data}
+    wrist, tilt = rest.world("hand_r").translation, W.turn(V(1, 0, 0), -28)
+    result = {}
+    for side in "rl":
+        hand = rest.world("hand_" + side)
+        place = wrist + vec(-4, -6, -4) + rotate(tilt, hand.translation - wrist)
+        result.update(W.solve_arm(side, rest, bones, rest, 0.0, place, W.qmul(tilt, hand.rotation)))
+    base = W.load("/Game/Weapons/Pistol/Anims/AS_Pistol_ViewBase")
+    W.build("/Game/Weapons/Pistol/Anims/AS_Pistol_Sprint", 1.0, lambda t: result, aim, rest, base)
+
+
 def main():
     with open(os.path.join(W.SCRIPT_FOLDER, "WeaponViewPoses.json"), encoding="utf-8") as file:
         poses = json.load(file)
     aim = W.load(W.SOURCE + "Pistol/MF_Pistol_Idle_ADS")
     rifle = W.Pose(W.load(W.SOURCE + "Rifle/MF_Rifle_Idle_ADS"), 0.0)
     guard = W.Pose(W.load(W.SOURCE + "Unarmed/Attack/MM_Attack_01"), 0.0)
-    clip_aim = W.Pose(aim, 0.0)
     view = W.ViewPose(aim, poses["rifle"])
     # The left shoulder comes forward to reach the front of the gun.
     chest = view.world("spine_05").rotation
@@ -81,9 +97,7 @@ def main():
     left_fingers = W.hand_bones("l", view.data)
     base = W.build("/Game/Weapons/Rifle/Anims/AS_Rifle_ViewBase", .1, lambda t: {}, aim, measured)
 
-    def sway(time):
-        time = min(time, aim.get_play_length())
-        return W.Pose(aim, time).from_head("hand_r") - clip_aim.from_head("hand_r")
+    build_pistol_sprint(aim, poses)
 
     for name, gun in GUNS.items():
         rest = head + vec(*gun["hand"])
@@ -94,9 +108,9 @@ def main():
             """A point of the model, from the grip socket, while the gun points ahead."""
             return vec(0, at[0] - gun["grip"][0], at[1] - gun["grip"][1])
 
-        def pose(move=V(0, 0, 0), pitch=0.0, roll=0.0, slide=0.0, load=0.0, pouch=0.0):
+        def pose(move=V(0, 0, 0), pitch=0.0, roll=0.0, slide=0.0, load=0.0, pouch=0.0, yaw=0.0):
             """Moves and turns the whole gun. load and pouch take the left hand from its support to other places."""
-            turn = W.qmul(W.turn(FORWARD, roll), W.turn(V(1, 0, 0), pitch))
+            turn = W.qmul(W.turn(V(0, 0, 1), yaw), W.qmul(W.turn(FORWARD, roll), W.turn(V(1, 0, 0), pitch)))
             wrist = rest + move
             result = W.solve_arm("r", view, bones, view, 0.0, wrist, W.qmul(turn, level))
             rotation = W.qmul(turn, gun["rotation"])
@@ -130,7 +144,10 @@ def main():
             if not W.ASSETS.save_loaded_asset(built):
                 raise RuntimeError("Failed to save " + clip)
 
-        make("Hold", aim.get_play_length(), lambda t: pose(sway(t)))
+        # Pointing ahead, ready to shoot. The barrel moves by a hair on purpose: the engine's compression drops a
+        # bone that never turns away from the base pose, and the wrist would then follow the forearm to the left.
+        make("Hold", 4.0, lambda t: pose(pitch=.25 * math.sin(t * math.pi / 2)))
+        make("Sprint", 1.0, lambda t: pose(vec(*SPRINT["move"]) + vec(0, 0, gun.get("lift", 0)), pitch=SPRINT["pitch"], yaw=SPRINT["yaw"]))
         lowered = curve([(0, 1), (.6, 0)])
         make("Draw", .6, lambda t: pose(vec(3, -4, -26) * lowered(t), pitch=-32 * lowered(t)))
 

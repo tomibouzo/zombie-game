@@ -53,10 +53,19 @@ struct PROTOTYPE3_API FGunStats
 	/** One magazine change, or one round for a gun that is loaded by hand. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gun", meta=(ClampMin="0.1", Units="s")) float ReloadSeconds = 2.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gun", meta=(ClampMin="100", Units="cm")) float Range = 6000.f;
-	/** Half angles of the shot cone. */
+	/** Half angle of the shot cone without aiming, while standing still. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gun", meta=(ClampMin="0", Units="deg")) float HipSpread = 2.f;
+	/** Added to it while walking, or while running. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gun", meta=(ClampMin="0", Units="deg")) float MovingSpread = 1.5f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gun", meta=(ClampMin="0", Units="deg")) float RunningSpread = 4.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gun", meta=(ClampMin="0", Units="deg")) float AimSpread = .25f;
+	/** Every shot widens the cone by this much, up to the limit below. It narrows again once the firing stops. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gun", meta=(ClampMin="0", Units="deg")) float SpreadPerShot = .6f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gun", meta=(ClampMin="0", Units="deg")) float MaxShotSpread = 3.f;
+	/** Degrees the cone narrows per second. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gun", meta=(ClampMin="0.1")) float SpreadRecovery = 5.f;
+	/** The part of the widening above that remains while aiming. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gun", meta=(ClampMin="0", ClampMax="1")) float AimedShotSpread = .2f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gun", meta=(ClampMin="0", Units="deg")) float RecoilPitch = .9f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gun", meta=(ClampMin="0.01", Units="s")) float AimSeconds = .18f;
 	/** Degrees removed from the view while aiming. */

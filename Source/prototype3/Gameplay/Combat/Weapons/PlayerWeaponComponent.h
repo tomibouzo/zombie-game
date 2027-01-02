@@ -6,6 +6,7 @@
 
 class Aprototype3Character;
 class UAnimInstance;
+class UAnimMontage;
 class UAnimSequence;
 class UInventoryComponent;
 class UItemDefinition;
@@ -40,7 +41,7 @@ public:
 	void RefreshHeldItem();
 	EHeldWeapon GetWeapon() const { return Weapon; }
 
-	/** One shot. False without a loaded round, while reloading, or before the next shot is ready. */
+	/** One shot. False without a loaded round, while reloading or sprinting, or before the next shot is ready. */
 	bool TryFire();
 	/** The fire button. An automatic gun keeps firing while it is held; a shotgun stops loading shells to fire. */
 	void SetTrigger(bool bPressed);
@@ -50,6 +51,8 @@ public:
 	/** Uses the fullest magazine, or one loose round, from the pockets. Never from the backpack. */
 	bool StartReload();
 	bool IsReloading() const { return ReloadRemaining > 0; }
+	/** Half angle of the cone in which the next shot lands, in degrees. */
+	float GetSpread() const;
 	/** Stops aiming and an unfinished reload, which changes nothing. */
 	void CancelActions();
 	int32 GetLoadedRounds() const;
@@ -91,6 +94,12 @@ private:
 	UPROPERTY() TObjectPtr<UAnimSequence> KnifeReadyClip;
 	/** The arm clips of the gun in hands. The pistol keeps its own set above. */
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> GunHoldClip;
+	/** The gun lowered across the body. Every other gun pose points ahead. */
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> GunSprintClip;
+	UPROPERTY() TObjectPtr<UAnimSequence> PistolSprintClip;
+	/** The resting pose now playing in the arms. */
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> ReadyClip;
+	UPROPERTY(Transient) TObjectPtr<UAnimMontage> ReadyMontage;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> GunDrawClip;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> GunFireClip;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> GunReloadClip;
@@ -104,6 +113,14 @@ private:
 	float PumpTime = -1;
 	bool bWantsAim = false;
 	float AimAlpha = 0;
+	/** Widening of the shot cone by movement and by recent shots, in degrees. */
+	float MoveSpread = 0, ShotSpread = 0;
+	float SinceShot = 100;
+	/** Keep the sights on the centre of the view: where the eye goes, and a small turn of the gun in the hand. */
+	FVector SightEye = FVector::ZeroVector;
+	FQuat SightTurn = FQuat::Identity;
+	/** Where each part of a long gun sits in its socket before that turn. */
+	TArray<FTransform> PartPlaces;
 	float BaseViewModelFOV = 0;
 	float ReadyIn = 0;
 	float ReloadRemaining = 0;
@@ -139,6 +156,8 @@ private:
 	float PlayArms(UAnimSequence* Clip, float Seconds, float BlendIn, float BlendOut);
 	void FinishReload();
 	void SetMagazineVisible(bool bVisible);
+	void UpdateSights(float Seconds);
+	void UpdateSpread(float Seconds);
 	void UpdateCamera(float Seconds);
 	FTransform ViewTransform() const;
 };
