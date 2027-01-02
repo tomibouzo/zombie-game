@@ -47,11 +47,13 @@ TArray<FInventoryItemProfile> InventoryDemo::AmmoProfiles()
 		Polygon({ {-10,-12}, {10,-12}, {18,-4}, {18,14}, {10,20}, {-10,20}, {-18,14}, {-18,-4} }) };
 	struct FShape { const TCHAR* Id; TArray<FInventoryShapePart> Parts; };
 	const FShape Shapes[] = {
-		{ TEXT("MP7"), { Rectangle(-75,-33,58,-9), Rectangle(58,-27,75,-17), Rectangle(-22,-9,-2,33), Rectangle(28,-9,40,17) } },
-		{ TEXT("M4"), { Rectangle(60,-24,135,-16), Rectangle(15,-30,60,-10), Rectangle(-50,-32,15,-6), Rectangle(-30,-36,-5,-32),
-			Rectangle(-85,-26,-50,-16), Rectangle(-135,-30,-85,2), Rectangle(-48,-6,-32,22), Polygon({ {-14,-6}, {6,-6}, {12,36}, {-6,36} }) } },
-		{ TEXT("PumpShotgun"), { Rectangle(-30,-24,160,-15), Rectangle(-30,-15,130,-6), Rectangle(20,-6,75,4), Rectangle(-80,-24,-30,2),
-			Polygon({ {-160,-8}, {-80,-20}, {-80,2}, {-160,24} }) } },
+		// Guns have their real size: 12 units are 1 cm, so the backpack is 35 x 50 cm. The MP7 has its stock pushed in.
+		{ TEXT("MP7"), { Rectangle(-249,-100,195,-30), Rectangle(195,-80,249,-50), Rectangle(-75,-30,-10,100), Rectangle(90,-30,130,50) } },
+		// 84 and 91 cm long. Neither fits a backpack or a chest.
+		{ TEXT("M4"), { Rectangle(224,-108,504,-72), Rectangle(56,-135,224,-45), Rectangle(-187,-144,56,-27), Rectangle(-112,-162,-19,-144),
+			Rectangle(-317,-117,-187,-72), Rectangle(-504,-135,-317,9), Rectangle(-179,-27,-119,99), Polygon({ {-52,-27}, {22,-27}, {45,162}, {-22,162} }) } },
+		{ TEXT("PumpShotgun"), { Rectangle(-102,-94,546,-59), Rectangle(-102,-59,444,-24), Rectangle(68,-24,256,16), Rectangle(-273,-94,-102,8),
+			Polygon({ {-546,-31}, {-273,-78}, {-273,8}, {-546,94} }) } },
 		{ TEXT("PistolMagazine"), { Rectangle(-22,-7,22,7) } },
 		{ TEXT("MP7Magazine"), { Rectangle(-32,-7,32,7) } },
 		{ TEXT("M4Magazine"), { Polygon({ {-32,-12}, {20,-12}, {32,-4}, {32,12}, {-20,12}, {-32,4} }) } },
@@ -117,7 +119,7 @@ bool InventoryDemo::Populate(UInventoryComponent* Inventory)
 		{
 			Profile.ShapeParts = { Rectangle(-60,-60,60,-42), Rectangle(-60,42,60,60),
 				Rectangle(-60,-42,-42,42), Rectangle(42,-42,60,42) };
-			Center = FVector2D(420,155);
+			Center = FVector2D(426,155);
 		}
 		if (Inventory->RegisterProfile(Profile) != EInventoryResult::Success) return false;
 		if (Inventory->AddItem(FItemInstance::Create(Fixture), Profile.Id, Main.Id, Center, Angle) != EInventoryResult::Success) return false;
@@ -128,8 +130,8 @@ bool InventoryDemo::Populate(UInventoryComponent* Inventory)
 			{ Rectangle(-7,-36,7,-25), Polygon({ {-7,-25}, {7,-25}, {14,-16}, {14,36}, {-14,36}, {-14,-16} }) })
 		&& AddSample(Inventory, TEXT("Knife"), FVector2D(480,55),
 			{ Rectangle(-46,-6,-10,6), Polygon({ {-10,-8}, {30,-8}, {46,0}, {-10,8} }) })
-		&& AddSample(Inventory, TEXT("Pistol"), FVector2D(280,200),
-			{ Rectangle(-39,-27,39,-9), Rectangle(-39,-9,-19,27) })
+		&& AddSample(Inventory, TEXT("Pistol"), FVector2D(253,200),
+			{ Rectangle(-112,-78,112,-28), Rectangle(-112,-28,-58,78) })
 		&& AddSample(Inventory, TEXT("Flashlight"), FVector2D(285,310),
 			{ Rectangle(-31,-7,13,7), Polygon({ {13,-7}, {23,-11}, {31,-11}, {31,11}, {23,11}, {13,7} }) })
 		&& AddSample(Inventory, TEXT("Jacket"), FVector2D(65,405),

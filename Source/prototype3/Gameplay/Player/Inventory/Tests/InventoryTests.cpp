@@ -228,9 +228,11 @@ bool FInventorySampleIntegrationTest::RunTest(const FString&)
 		TestTrue(TEXT("Profile is registered"), Inventory->GetProfile(Entry->ProfileId, Profile));
 		TestTrue(TEXT("Profile explicitly provisional"), Profile.bProvisional && Profile.IsValid());
 		TestTrue(TEXT("Own placement remains valid"), Inventory->CheckMove(Entry->Item.InstanceId, Entry->PocketId, Entry->Position, Entry->AngleDegrees) == EInventoryResult::Success);
-		TestTrue(TEXT("Cannot overlap bandage"), Inventory->CheckMove(Entry->Item.InstanceId, Entry->PocketId, FVector2D(70,70), 0) == EInventoryResult::Occupied);
+		// The pistol has its real size, so it needs its own places to stay inside the pocket.
+		const bool bPistol = FName(Id) == TEXT("Pistol");
+		TestTrue(TEXT("Cannot overlap bandage"), Inventory->CheckMove(Entry->Item.InstanceId, Entry->PocketId, bPistol ? FVector2D(115,80) : FVector2D(70,70), 0) == EInventoryResult::Occupied);
 		TestTrue(TEXT("Cannot protrude from pocket"), Inventory->CheckMove(Entry->Item.InstanceId, Entry->PocketId, FVector2D(0,0), 17) == EInventoryResult::OutOfBounds);
-		TestTrue(FString(Id) + TEXT(" moves and rotates"), Inventory->MoveItem(Entry->Item.InstanceId, Entry->PocketId, FVector2D(300,490), 37) == EInventoryResult::Success);
+		TestTrue(FString(Id) + TEXT(" moves and rotates"), Inventory->MoveItem(Entry->Item.InstanceId, Entry->PocketId, bPistol ? FVector2D(312,481) : FVector2D(300,490), bPistol ? 180 : 37) == EInventoryResult::Success);
 		FInventoryEntry Moved;
 		TestTrue(TEXT("Identity survives move"), Inventory->GetItem(Entry->Item.InstanceId, Moved));
 		TestTrue(TEXT("Shared definition survives move"), Moved.Item.Definition == Entry->Item.Definition);

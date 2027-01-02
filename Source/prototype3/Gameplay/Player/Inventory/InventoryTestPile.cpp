@@ -49,7 +49,7 @@ bool AInventoryTestPile::SpawnForPlayer(APawn* Player)
 		Profiles.Add(Profile);
 	}
 	if (Profiles.IsEmpty()) return false;
-	FInventoryPocket Staging; Staging.Id = TEXT("FloorPileStaging");
+	FInventoryPocket Staging; Staging.Id = TEXT("FloorPileStaging"); Staging.Size = FVector2D(1400);
 	Catalog->AddPocket(Staging);
 	FRandomStream Random(RandomSeed);
 	const FVector Feet = Player->GetActorLocation() - FVector(0,0,Player->GetSimpleCollisionHalfHeight());
@@ -69,7 +69,7 @@ bool AInventoryTestPile::SpawnForPlayer(APawn* Player)
 			FCollisionObjectQueryParams(ECC_WorldStatic), Query) || Floor.bStartPenetrating || Floor.ImpactNormal.Z < .7f) continue;
 		const auto Item = FItemInstance::Create(Profile.Definition,
 			Profile.Definition->Ammo.Role == EAmmoRole::Rounds ? Random.RandRange(4, FMath::Min(12, Profile.Definition->MaxStackSize)) : 1);
-		if (Catalog->AddItem(Item, Profile.Id, Staging.Id, FVector2D(280), 0) != EInventoryResult::Success) continue;
+		if (Catalog->AddItem(Item, Profile.Id, Staging.Id, Staging.Size * .5, 0) != EInventoryResult::Success) continue;
 		FString Error;
 		auto* Dropped = ADroppedItem::DropFromInventory(Catalog, Item.InstanceId, Player, Error);
 		if (Dropped)
@@ -85,26 +85,44 @@ bool AInventoryTestPile::SpawnForPlayer(APawn* Player)
 	return SpawnedItems.Num() == Count;
 }
 
+namespace
+{
+/** Within reach in the given direction. Anything that would start inside a wall appears at the player's feet instead. */
+bool DropNear(APawn& Player, UInventoryComponent& Inventory, const FInventoryItemProfile& Profile, float Yaw, int32 Quantity)
+{
+	FInventoryItemProfile Existing;
+	if (!Inventory.GetProfile(Profile.Id, Existing)) Inventory.RegisterProfile(Profile);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(DropNear), false, &Player);
+	const FVector Eye = Player.GetActorLocation();
+	FVector Place = Eye + FRotator(0, Player.GetActorRotation().Yaw + Yaw, 0).Vector() * 110;
+	FHitResult Wall;
+	if (Player.GetWorld()->SweepSingleByObjectType(Wall, Eye, Place, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic),
+		FCollisionShape::MakeSphere(20), Query)) Place = Eye + (Place - Eye) * .25f;
+	return ADroppedItem::SpawnWorldItem(Player.GetWorld(), Profile, FTransform(FRotator(0, Yaw * 2, 0), Place), Quantity) != nullptr;
+}
+}
+
 int32 AInventoryTestPile::DropGunKit(APawn* Player)
 {
 	auto* Inventory = IsValid(Player) ? Player->FindComponentByClass<UInventoryComponent>() : nullptr;
 	if (!Inventory || !Player->GetWorld()) return 0;
 	int32 Dropped = 0, Index = 0;
 	const auto Profiles = InventoryDemo::AmmoProfiles();
-	FCollisionQueryParams Query(SCENE_QUERY_STAT(GunKit), false, Player);
 	for (const FInventoryItemProfile& Profile : Profiles)
-	{
-		FInventoryItemProfile Existing;
-		if (!Inventory->GetProfile(Profile.Id, Existing)) Inventory->RegisterProfile(Profile);
-		// A ring within reach. Anything that would start inside a wall appears at the player's feet instead.
-		const FVector Eye = Player->GetActorLocation();
-		FVector Place = Eye + FRotator(0, Player->GetActorRotation().Yaw + 360.f * Index++ / Profiles.Num(), 0).Vector() * 110;
-		FHitResult Wall;
-		if (Player->GetWorld()->SweepSingleByObjectType(Wall, Eye, Place, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic),
-			FCollisionShape::MakeSphere(20), Query)) Place = Eye + (Place - Eye) * .25f;
-		const int32 Quantity = Profile.Definition->Ammo.Role == EAmmoRole::Rounds ? FMath::Min(10, Profile.Definition->MaxStackSize) : 1;
-		if (ADroppedItem::SpawnWorldItem(Player->GetWorld(), Profile, FTransform(FRotator(0, Index * 47.f, 0), Place), Quantity)) ++Dropped;
-	}
+		Dropped += DropNear(*Player, *Inventory, Profile, 360.f * Index++ / Profiles.Num(),
+			Profile.Definition->Ammo.Role == EAmmoRole::Rounds ? FMath::Min(10, Profile.Definition->MaxStackSize) : 1);
+	return Dropped;
+}
+
+int32 AInventoryTestPile::DropLargeGuns(APawn* Player)
+{
+	auto* Inventory = IsValid(Player) ? Player->FindComponentByClass<UInventoryComponent>() : nullptr;
+	const auto* Backpack = Inventory ? Inventory->GetPockets().FindByPredicate([](const FInventoryPocket& Pocket) { return Pocket.Id == TEXT("Backpack"); }) : nullptr;
+	if (!Backpack || !Player->GetWorld()) return 0;
+	const FVector2D Size = Backpack->Size;
+	int32 Dropped = 0;
+	for (const FInventoryItemProfile& Profile : InventoryDemo::AmmoProfiles())
+		if (Profile.Definition->IsGun() && Profile.IsTooLongFor(Size)) Dropped += DropNear(*Player, *Inventory, Profile, Dropped % 2 ? 35 : -35, 1);
 	return Dropped;
 }
 
@@ -128,6 +146,9 @@ bool AInventoryTestPile::GiveGuns(UInventoryComponent& Inventory, FName Backpack
 		const UItemDefinition& Definition = *Profile.Definition;
 		const bool bMagazine = Definition.Ammo.Role == EAmmoRole::Magazine;
 		if (!Definition.IsGun() && !bMagazine && Definition.Ammo.Role != EAmmoRole::Box) continue;
+		// The largest guns are only carried in the hands. DropLargeGuns puts them on the floor.
+		const FInventoryPocket* Bag = Inventory.GetPockets().FindByPredicate([&](const FInventoryPocket& P) { return P.Id == Backpack; });
+		if (Bag && Definition.IsGun() && Profile.IsTooLongFor(Bag->Size)) continue;
 		int32 Owned = 0;
 		for (const FInventoryEntry& Entry : Inventory.GetEntries()) Owned += Entry.Item.Definition == Profile.Definition;
 		for (int32 Number = Owned; Number < (Definition.IsGun() ? 1 : 2); ++Number)

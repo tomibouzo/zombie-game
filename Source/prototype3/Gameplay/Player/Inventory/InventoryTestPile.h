@@ -25,7 +25,9 @@ public:
 	static int32 DropGunKit(APawn* Player);
 	/** True on a computer that has the file Saved/StartWithGuns.txt. Git ignores Saved, so this stays off everywhere else. */
 	static bool StartsWithGuns();
-	/** Tops the player up to one of each gun, two of each box and two of each magazine, one of them full. False if anything did not fit. */
+	/** One of each gun that is too large for the backpack, on the floor in front of the player. Returns how many appeared. */
+	static int32 DropLargeGuns(APawn* Player);
+	/** Tops the player up to one of each gun that fits the backpack, two of each box and two of each magazine, one of them full. False if anything did not fit. */
 	static bool GiveGuns(UInventoryComponent& Inventory, FName Backpack, TConstArrayView<FName> QuickPockets);
 	const TArray<TWeakObjectPtr<ADroppedItem>>& GetSpawnedItems() const { return SpawnedItems; }
 private:

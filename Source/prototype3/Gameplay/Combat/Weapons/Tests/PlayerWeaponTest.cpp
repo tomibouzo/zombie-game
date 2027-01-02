@@ -101,9 +101,13 @@ struct FWeaponRange
 			if (Profile.Definition->ItemId != Id) continue;
 			const FItemInstance Item = FItemInstance::Create(Profile.Definition, Quantity);
 			FVector2D Place;
-			for (Place.Y = 0; Place.Y < 700; Place.Y += 4)
-				for (Place.X = 0; Place.X < 500; Place.X += 4)
-					if (Use->Inventory->AddItem(Item, Profile.Id, Pocket, Place, 0) == EInventoryResult::Success) return Item.InstanceId;
+			if (Pocket == UPlayerItemUseComponent::HandsPocketId())
+				for (const double Y : { 5000., 5400., 5800. })
+					if (Use->Inventory->AddItem(Item, Profile.Id, Pocket, FVector2D(5000, Y), 0) == EInventoryResult::Success) return Item.InstanceId;
+			for (const double Angle : { 0., 90. })
+				for (Place.Y = 0; Place.Y < 700; Place.Y += 4)
+					for (Place.X = 0; Place.X < 500; Place.X += 4)
+						if (Use->Inventory->AddItem(Item, Profile.Id, Pocket, Place, Angle) == EInventoryResult::Success) return Item.InstanceId;
 		}
 		return FGuid();
 	}
@@ -344,8 +348,11 @@ bool FPlayerGunsTest::RunTest(const FString&)
 		FExpected{ TEXT("PumpShotgun"), NAME_None, 5, 1, 1.f } })
 	{
 		const FString Name = Gun.Id.ToString() + TEXT(": ");
-		const FGuid Id = Range.Add(Gun.Id, Bag);
-		if (!TestTrue(Name + TEXT("fits in the backpack"), Id.IsValid())) return false;
+		// Only the MP7 is small enough to store. The other two are carried in the hands.
+		const bool bStored = Gun.Id == TEXT("MP7");
+		FGuid Id = Range.Add(Gun.Id, Bag);
+		TestEqual(Name + TEXT("fits in the backpack"), Id.IsValid(), bStored);
+		if (!bStored) Id = Range.Add(Gun.Id, UPlayerItemUseComponent::HandsPocketId());
 		TestFalse(Name + TEXT("does not fit in a pocket"), Range.Add(Gun.Id, Pocket).IsValid());
 		if (!TestTrue(Name + TEXT("taken"), Range.Take(Id))) return false;
 		TestTrue(Name + TEXT("recognised"), Weapon.GetWeapon() == EHeldWeapon::Gun);
@@ -767,7 +774,7 @@ bool FInventoryStartWithGunsTest::RunTest(const FString&)
 	{
 		const UItemDefinition* Definition = Profile.Definition;
 		const EAmmoRole Role = Definition->Ammo.Role;
-		TestEqual(Definition->ItemId.ToString(), Count(Definition), Definition->IsGun() ? 1 : Role == EAmmoRole::Magazine || Role == EAmmoRole::Box ? 2 : 0);
+		TestEqual(Definition->ItemId.ToString(), Count(Definition), Definition->IsGun() ? (Definition->ItemId == TEXT("M4") || Definition->ItemId == TEXT("PumpShotgun") ? 0 : 1) : Role == EAmmoRole::Magazine || Role == EAmmoRole::Box ? 2 : 0);
 		if (Role != EAmmoRole::Magazine) continue;
 		int32 Rounds = 0;
 		for (const auto& Entry : Inventory.GetEntries()) if (Entry.Item.Definition == Definition)
@@ -778,8 +785,30 @@ bool FInventoryStartWithGunsTest::RunTest(const FString&)
 		TestEqual(Definition->ItemId.ToString() + TEXT(": one full, one empty"), Rounds, Definition->Ammo.Capacity);
 	}
 	const int32 After = Inventory.GetEntries().Num();
-	TestEqual(TEXT("Three guns, five magazines and seven boxes were added"), After - Before, 15);
+	TestEqual(TEXT("One gun, five magazines and seven boxes were added"), After - Before, 13);
 	TestTrue(TEXT("Running it again adds nothing"), AInventoryTestPile::GiveGuns(Inventory, Bag, Pockets) && Inventory.GetEntries().Num() == After);
-	return true;
+
+	// The M4 and the shotgun wait on the floor. One is taken into the hands, and taking the other leaves the first behind.
+	TestEqual(TEXT("Two guns are on the floor"), AInventoryTestPile::DropLargeGuns(Range.Player), 2);
+	TArray<ADroppedItem*> Guns;
+	for (TActorIterator<ADroppedItem> It(Range.World); It; ++It) if (It->GetItem().Definition->IsGun()) Guns.Add(*It);
+	if (!TestEqual(TEXT("Both can be found"), Guns.Num(), 2)) return false;
+	auto OnFloor = [&](FGuid Id) { for (TActorIterator<ADroppedItem> It(Range.World); It; ++It) if (IsValid(*It) && It->GetItem().InstanceId == Id) return true; return false; };
+	const FGuid First = Guns[0]->GetItem().InstanceId, Second = Guns[1]->GetItem().InstanceId;
+	TestTrue(TEXT("First in hands"), Range.Use->PickUpToHands(Guns[0], false) && Range.Use->GetHeldId() == First);
+	TestTrue(TEXT("Opening the backpack keeps it in the hands"), Range.Use->BeginOpenBackpack(false));
+	Range.Use->Advance(1.f);
+	TestTrue(TEXT("It has no place in the backpack"), Range.Use->GetHeldId() == First && !Range.Use->HasStowHome());
+	FVector2D Space;
+	TestFalse(TEXT("And no space can be found for it"), Inventory.FindSpace(First, Bag, Space));
+	Range.Use->CloseBackpack();
+	auto* Settings = GetMutableDefault<UInventoryInputSettings>();
+	TGuardValue<bool> ReplaceSetting(Settings->bAllowItemReplace, false);
+	TestTrue(TEXT("With item replacement off, the first stays in the hands"), !Range.Use->PickUpToHands(Guns[1], false) && Range.Use->GetHeldId() == First);
+	Settings->bAllowItemReplace = true;
+	TestTrue(TEXT("Second in hands"), Range.Use->PickUpToHands(Guns[1], false) && Range.Use->GetHeldId() == Second);
+	TestTrue(TEXT("The first is back on the floor"), OnFloor(First) && !Range.Get(First).Item.IsValid());
+	TestTrue(TEXT("The pistol replaces the second"), Range.Take(Range.Find(TEXT("Pistol"))) && OnFloor(Second) && !Range.Get(Second).Item.IsValid());
+	return !HasAnyErrors();
 }
 #endif

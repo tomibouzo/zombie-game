@@ -18,6 +18,20 @@ bool InBase(const FVector& Location)
 	return FMath::Abs(Location.X) < 5000;
 }
 
+bool PlaceAnywhere(UInventoryComponent& Inventory, const FInventoryEntry& Entry, FName PocketId)
+{
+	const auto* Pocket = Inventory.GetPockets().FindByPredicate([&](const FInventoryPocket& P) { return P.Id == PocketId; });
+	FInventoryItemProfile Profile;
+	if (!Pocket || !Inventory.GetProfile(Entry.ProfileId, Profile) || Profile.IsTooLongFor(Pocket->Size)) return false;
+	const FVector2D Size = Pocket->Size;
+	for (const double Angle : { Entry.AngleDegrees, 0., 90. })
+		for (double Y = 0; Y <= Size.Y; Y += 4)
+			for (double X = 0; X <= Size.X; X += 4)
+				if (Inventory.CheckPlacement(Entry.ProfileId, PocketId, FVector2D(X, Y), Angle) == EInventoryResult::Success)
+					return Inventory.AddItem(Entry.Item, Entry.ProfileId, PocketId, FVector2D(X, Y), Angle) == EInventoryResult::Success;
+	return false;
+}
+
 void ReadSwitch(FBasePieceRecord& Record, AShelterPiece* Piece)
 {
 	if (auto* Door = Cast<AShelterDoorPiece>(Piece)) Record.bSwitchedOn = Door->IsOpen();
@@ -120,13 +134,34 @@ bool UZoneTravelComponent::Restore(const UZoneSave& Data)
 		if (Item.MagazineId.IsValid()) Ids.Add(Item.MagazineId, &bKnown);
 		return Item.MagazineId.IsValid() && !bKnown;
 	};
+	// Items can be larger now than when the save was made. Those find another place below.
+	TArray<FInventoryEntry> Misplaced;
 	for (const auto& Entry : Entries)
 	{
-		if (Ids.Contains(Entry.Item.InstanceId) ||
-			Candidate->AddItem(Entry.Item, Entry.ProfileId, Entry.PocketId, Entry.Position, Entry.AngleDegrees) != EInventoryResult::Success)
-			return false;
+		if (Ids.Contains(Entry.Item.InstanceId)) return false;
+		const EInventoryResult Result = Candidate->AddItem(Entry.Item, Entry.ProfileId, Entry.PocketId, Entry.Position, Entry.AngleDegrees);
+		if (Result == EInventoryResult::OutOfBounds || Result == EInventoryResult::Occupied) Misplaced.Add(Entry);
+		else if (Result != EInventoryResult::Success) return false;
 		Ids.Add(Entry.Item.InstanceId);
 		if (!AddMagazine(Entry.Item)) return false;
+	}
+	// The same storage first, then the backpack, then the floor next to the player. Nothing is ever lost.
+	TArray<FBaseDropRecord> Fallen;
+	for (const auto& Entry : Misplaced)
+	{
+		if (Entry.Item.InstanceId == Data.Held)
+		{
+			if (Candidate->AddItem(Entry.Item, Entry.ProfileId, UPlayerItemUseComponent::HandsPocketId(), FVector2D(5000), 0) != EInventoryResult::Success) return false;
+			continue;
+		}
+		if (PlaceAnywhere(*Candidate, Entry, Entry.PocketId) || PlaceAnywhere(*Candidate, Entry, TEXT("Backpack"))) continue;
+		const APawn* Pawn = PC->GetPawn();
+		if (!Pawn) return false;
+		auto& Drop = Fallen.AddDefaulted_GetRef();
+		Drop.Item = Entry.Item;
+		Drop.Profile = Entry.ProfileId;
+		const float Yaw = Fallen.Num() * 70.f;
+		Drop.Transform = FTransform(FRotator(0, Yaw, 0), Pawn->GetActorLocation() + FRotator(0, Yaw, 0).Vector() * 50);
 	}
 	if (Data.Held.IsValid())
 	{
@@ -143,6 +178,7 @@ bool UZoneTravelComponent::Restore(const UZoneSave& Data)
 		Ids.Add(Drop.Item.InstanceId);
 		if (!AddMagazine(Drop.Item)) return false;
 	}
+	Drops.Append(Fallen);
 	// Undo in reverse support order if any actor cannot be reconstructed.
 	TArray<ADroppedItem*> Spawned;
 	TArray<FShelterSlot> Placed;
@@ -209,5 +245,6 @@ bool UZoneTravelComponent::Restore(const UZoneSave& Data)
 	for (TActorIterator<AShelterPiece> It(GetWorld()); It; ++It)
 		if (!It->GetOwner() && !It->IsPreview())
 			ApplySwitch(*It, PC->GetPawn(), It->IsA<AShelterDoorPiece>() ? Data.bDoorOpen : Data.bLampLit);
+	if (!Fallen.IsEmpty()) Use->ShowNotice(TEXT("Some items no longer fit. They are on the floor next to you."));
 	return true;
 }
