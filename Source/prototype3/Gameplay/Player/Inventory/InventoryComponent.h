@@ -38,6 +38,8 @@ public:
 	bool GetItem(FGuid InstanceId, FInventoryEntry& OutEntry) const;
 	UFUNCTION(BlueprintPure, Category="Inventory")
 	bool GetProfile(FName ProfileId, FInventoryItemProfile& OutProfile) const;
+	/** The shape of this item type, or null. Registering another profile makes the pointer invalid. */
+	const FInventoryItemProfile* FindProfile(const UItemDefinition* Definition) const;
 	UFUNCTION(BlueprintPure, Category="Inventory")
 	TArray<FInventoryEntry> GetEntries() const { return Entries; }
 	UFUNCTION(BlueprintPure, Category="Inventory")
@@ -70,6 +72,5 @@ private:
 	UPROPERTY(Transient)
 	TArray<FInventoryEntry> Entries;
 	int32 FindItem(FGuid Id) const;
-	const FInventoryItemProfile* FindProfile(const UItemDefinition* Definition) const;
 	EInventoryResult ValidatePlacement(FName ProfileId, FName PocketId, FVector2D Position, double AngleDegrees, FGuid IgnoredId) const;
 };

@@ -63,6 +63,13 @@ controls do not change the saved Debug choice.
 **Debug > Show zombie health bars** and **Show zombie detection level** turn the
 two bars above each zombie on or off. Both start on, and apply and save the same way.
 
+**Debug > Drop an item on the floor** opens a list of every item in the game with its own filter. Typing part of
+a name, a category, `gun` or `ammo` shortens the list. Each click drops one more, and Enter drops the first in the
+list. Items land in front of the player and within reach, never behind a wall or door; with no room there they land
+beside, behind or at the player's feet. Guns and magazines come full and a sack holds as many rounds as it can. The
+list is read from the item assets, so a new item appears by itself. It stays grey, with the reason, until it also has
+a floor model and a backpack shape. Shipping builds leave this out. Code: `World/DebugItemDrop` and `UI/Pause/SItemSpawner`.
+
 ## Default controls
 
 All listed actions except Esc and floor-list scrolling are rebindable. Floor
@@ -158,7 +165,8 @@ before magazines existed get a magazine holding the rounds they had. New games s
 magazine in a pocket and one 9 mm box in the backpack.
 
 **Testing:** the floor pile in `Lvl_FirstPerson` includes every type. In any map, open the console and type
-`GunKit` to drop every gun, magazine, box and round type around the player. Houses do not contain them yet.
+`GunKit` to drop every gun, magazine, box and round type around the player, or pick single items in Pause >
+Options > Debug. Houses do not contain them yet.
 To start new games with every gun, two of each magazine (one full) and two of each box, create an empty file named
 `Saved/StartWithGuns.txt` in the project folder; delete it to return to the normal start. Git ignores that file.
 

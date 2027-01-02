@@ -8,6 +8,7 @@
 class UPlayerItemUseComponent;
 class UItemUseSettings;
 class SEditableTextBox;
+class SItemSpawner;
 class SScrollBox;
 class SWidgetSwitcher;
 class Aprototype3Character;
@@ -62,6 +63,7 @@ public:
 	const TArray<FSettingSearchEntry>& GetSearchEntries() const { return SearchEntries; }
 	/** Opens the tab holding a setting, scrolls to it and highlights it briefly. */
 	void OpenSetting(int32 Entry);
+	const TSharedPtr<SItemSpawner>& GetItemSpawner() const { return ItemSpawner; }
 	bool IsOptionsOpen() const { return bOptionsOpen; }
 	EOptionsCategory GetCategory() const { return ActiveCategory; }
 	bool IsCapturing() const { return Rebinding != INDEX_NONE; }
@@ -81,6 +83,8 @@ private:
 	TSharedPtr<SEditableTextBox> SearchBox;
 	TSharedPtr<SScrollBox> SearchResults;
 	TArray<TSharedPtr<SScrollBox>> SectionPages;
+	TSharedPtr<SScrollBox> DebugPage;
+	TSharedPtr<SItemSpawner> ItemSpawner;
 	TArray<FSettingSearchEntry> SearchEntries;
 	FString SearchText;
 	int32 HighlightedEntry = INDEX_NONE;

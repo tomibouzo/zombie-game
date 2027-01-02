@@ -1,4 +1,5 @@
 #include "UI/Pause/SPauseMenu.h"
+#include "UI/Pause/SItemSpawner.h"
 #include "Core/Characters/prototype3Character.h"
 #include "Core/Lighting/NightLightingSettings.h"
 #include "Core/Lighting/NightLightingSubsystem.h"
@@ -185,9 +186,9 @@ void SPauseMenu::Construct(const FArguments& Args)
 	const FString InvisibleHelp = TEXT("Zombies ignore your sight and footsteps, abandon pursuit and attacks, and cannot damage you. You remain visible on screen.");
 	const FString HealthHelp = TEXT("A green bar above each zombie shows its remaining health.");
 	const FString DetectionHelp = TEXT("A bar and label above each zombie show how aware it is of you. Yellow is suspicion, red means it has detected and sees you.");
-	TSharedRef<SVerticalBox> DebugPage = SNew(SVerticalBox)
-		+SVerticalBox::Slot().AutoHeight().Padding(0,12)[Description(TEXT("Debug tools apply and save immediately. Your choices are restored when you start playing again."))]
-		+SVerticalBox::Slot().AutoHeight().Padding(0,12)[Findable(SNew(SCheckBox)
+	SAssignNew(DebugPage, SScrollBox)
+		+SScrollBox::Slot().Padding(0,12)[Description(TEXT("Debug tools apply and save immediately. Your choices are restored when you start playing again."))]
+		+SScrollBox::Slot().Padding(0,12)[Findable(SNew(SCheckBox)
 			.IsEnabled_Lambda([this] { return DebugPlayer.IsValid(); })
 			.IsChecked_Lambda([this] { return DebugPlayer.IsValid() && DebugPlayer->IsDebugInvisibleToZombies() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 			.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
@@ -200,13 +201,19 @@ void SPauseMenu::Construct(const FArguments& Args)
 				Settings->SaveConfig();
 			})
 			[Description(TEXT("Invisible to zombies"))], TEXT("Invisible to zombies"), EOptionsCategory::Debug, InvisibleHelp)]
-		+SVerticalBox::Slot().AutoHeight()[Description(InvisibleHelp)]
-		+SVerticalBox::Slot().AutoHeight().Padding(0,24,0,12)[Findable(DebugDisplayToggle(TEXT("Show zombie health bars"), &UPrototypeDebugSettings::bShowZombieHealth),
+		+SScrollBox::Slot()[Description(InvisibleHelp)]
+		+SScrollBox::Slot().Padding(0,24,0,12)[Findable(DebugDisplayToggle(TEXT("Show zombie health bars"), &UPrototypeDebugSettings::bShowZombieHealth),
 			TEXT("Show zombie health bars"), EOptionsCategory::Debug, HealthHelp)]
-		+SVerticalBox::Slot().AutoHeight()[Description(HealthHelp)]
-		+SVerticalBox::Slot().AutoHeight().Padding(0,24,0,12)[Findable(DebugDisplayToggle(TEXT("Show zombie detection level"), &UPrototypeDebugSettings::bShowZombieDetection),
+		+SScrollBox::Slot()[Description(HealthHelp)]
+		+SScrollBox::Slot().Padding(0,24,0,12)[Findable(DebugDisplayToggle(TEXT("Show zombie detection level"), &UPrototypeDebugSettings::bShowZombieDetection),
 			TEXT("Show zombie detection level"), EOptionsCategory::Debug, DetectionHelp)]
-		+SVerticalBox::Slot().AutoHeight()[Description(DetectionHelp)];
+		+SScrollBox::Slot()[Description(DetectionHelp)];
+#if !UE_BUILD_SHIPPING
+	const FString DropHelp = TEXT("Lists every item in the game. Each click drops one on the floor in front of you, loaded and ready to pick up.");
+	DebugPage->InsertSlot(1).Padding(0, 12)[Findable(SAssignNew(ItemSpawner, SItemSpawner).Player(Args._DebugPlayer),
+		TEXT("Drop an item on the floor"), EOptionsCategory::Debug, DropHelp + TEXT(" spawn give gun weapon ammo magazine"))];
+	DebugPage->InsertSlot(2).Padding(0, 0, 0, 12)[Description(DropHelp)];
+#endif
 	ChildSlot[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
 		.BorderBackgroundColor(FLinearColor(.015f, .02f, .03f, 1.f)).Padding(24)
 		[SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
@@ -237,7 +244,7 @@ void SPauseMenu::Construct(const FArguments& Args)
 						+SWidgetSwitcher::Slot()[ControlsPage]
 						+SWidgetSwitcher::Slot()[Description(TEXT("Sound settings coming later."))]
 						+SWidgetSwitcher::Slot()[MakeGraphicsPage()]
-						+SWidgetSwitcher::Slot()[DebugPage]]
+						+SWidgetSwitcher::Slot()[DebugPage.ToSharedRef()]]
 						+SWidgetSwitcher::Slot()[SAssignNew(SearchResults, SScrollBox)]]]
 				+SVerticalBox::Slot().AutoHeight().Padding(168, 12, 0, 8)[SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(Status); }).Font(Body).AutoWrapText(true)]
 				+SVerticalBox::Slot().AutoHeight().Padding(168, 0)[SNew(SHorizontalBox)
@@ -375,6 +382,7 @@ void SPauseMenu::OpenSetting(int32 Index)
 		ShowInventorySection(Entry.Section);
 		SectionPages[Entry.Section]->ScrollDescendantIntoView(Entry.Widget.Pin(), false, EDescendantScrollDestination::Center);
 	}
+	else if (Entry.Category == EOptionsCategory::Debug) DebugPage->ScrollDescendantIntoView(Entry.Widget.Pin(), false, EDescendantScrollDestination::IntoView);
 	HighlightedEntry = Index; HighlightStart = FPlatformTime::Seconds();
 }
 
@@ -480,6 +488,8 @@ void SPauseMenu::HandleEscape()
 	if (IsCapturing() || bConfirmReset) { Rebinding = INDEX_NONE; bConflictPending = bConfirmReset = false; Status = TEXT("Cancelled."); }
 	else if (bConfirmExit) CancelExit();
 	else if (IsSearching()) Search(FString());
+	// Only from the keyboard: the Back button leaves Options even with the list open.
+	else if (ItemSpawner && ItemSpawner->IsOpen() && ItemSpawner->HasFocusedDescendants()) ItemSpawner->SetOpen(false);
 	else if (bOptionsOpen)
 	{
 		if (HasUnsavedChanges()) { bConfirmExit = true; Screens->SetActiveWidgetIndex(2); }
