@@ -108,6 +108,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House|Components")
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> FurnitureMeshes;
 
+	/** Signs of what happened and of decay, one component per kind. Never blocks anything. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House|Components")
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> DebrisMeshes;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void OnConstruction(const FTransform& Transform) override;

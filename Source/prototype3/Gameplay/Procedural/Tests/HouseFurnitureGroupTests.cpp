@@ -15,6 +15,7 @@ bool FHouseFurnitureGroupTest::RunTest(const FString&)
 	{
 		UHouseGenerationPreset* Preset = NewObject<UHouseGenerationPreset>();
 		HousePresetDefaults::Initializers()[Index](*Preset);
+		Preset->FixedSettings.Story.bTellStory = false; // Groups as they were placed, before anything was knocked over.
 		for (int32 Seed = 0; Seed < 20; ++Seed)
 		{
 			const FString Context = FString::Printf(TEXT("Preset %d seed %d: "), Index, Seed);

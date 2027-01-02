@@ -46,7 +46,8 @@ namespace
 	bool Fits(const FHouseGenerationSettings& S, const FHouseLayout& L, const FHouseFurniturePlacement& Item, int32 IgnoreIndex = INDEX_NONE)
 	{
 		const FHouseRoom& Room = L.Rooms[Item.RoomIndex];
-		if (S.FurnitureRules[Item.RuleIndex].Size.Z > S.WallHeight - 10.0f) return false;
+		const double Height = FHouseSpatial::FurnitureSize(S, Item).Z;
+		if (Height > S.WallHeight - 10.0f) return false;
 		const FBox2D Body = FHouseFurnishing::Footprint(S, Item);
 		const FBox2D Access = AccessArea(S, Item);
 		const FBox2D Bounds = RoomBounds(S, Room);
@@ -80,7 +81,7 @@ namespace
 			// Low counters can sit beneath a window; tall pieces cannot cover it.
 			for (const FHouseWindow& Window : Wall.Windows)
 			{
-				if (S.FurnitureRules[Item.RuleIndex].Size.Z <= Window.SillHeight) continue;
+				if (Height <= Window.SillHeight) continue;
 				const FVector2D Center = FVector2D(Wall.Start) * S.CellSize +
 					(AlongX ? FVector2D(Window.Offset, 0) : FVector2D(0, Window.Offset));
 				const double Depth = S.WallThickness * 0.5 + 25;
@@ -222,6 +223,7 @@ bool FHouseFurnishing::FindWalkPaths(const FHouseGenerationSettings& S, const FH
 		if (Item.RoomIndex != RoomIndex) continue;
 		const FBox2D Body = Footprint(S, Item);
 		Obstacles.Add(Body.ExpandBy(Radius));
+		if (Item.Pose != EHouseFurniturePose::Standing) continue;
 		// A desk is reached through its chair, and a sofa past its table. Those pieces bring their own route.
 		const FBox2D Access = AccessArea(S, Item);
 		if (L.Furniture.ContainsByPredicate([&](const FHouseFurniturePlacement& Other)
@@ -562,13 +564,24 @@ bool FHouseFurnishing::Generate(const FHouseGenerationSettings& S, FHouseLayout&
 	return true;
 }
 
+bool FHouseFurnishing::TryMove(const FHouseGenerationSettings& S, FHouseLayout& L, int32 Index, const FHouseFurniturePlacement& Moved)
+{
+	const FHouseFurniturePlacement Before = L.Furniture[Index];
+	L.Furniture[Index] = Moved;
+	TArray<TArray<FVector2D>> Paths;
+	if (Fits(S, L, Moved, Index) && FindWalkPaths(S, L, Moved.RoomIndex, Paths)) return true;
+	L.Furniture[Index] = Before;
+	return false;
+}
+
 bool FHouseFurnishing::Validate(const FHouseGenerationSettings& S, const FHouseLayout& L, FString& OutError)
 {
 	for (int32 Index = 0; Index < L.Furniture.Num(); ++Index)
 	{
 		const FHouseFurniturePlacement& Item = L.Furniture[Index];
 		if (!S.bGenerateFurniture || !L.Rooms.IsValidIndex(Item.RoomIndex) || !S.FurnitureRules.IsValidIndex(Item.RuleIndex) ||
-			Item.QuarterTurns < 0 || Item.QuarterTurns > 3 || Item.AccessTurns < INDEX_NONE || Item.AccessTurns > 3 || Item.Center.ContainsNaN())
+			Item.QuarterTurns < 0 || Item.QuarterTurns > 3 || Item.AccessTurns < INDEX_NONE || Item.AccessTurns > 3 || Item.Center.ContainsNaN() ||
+			Item.Pose > EHouseFurniturePose::FallenSideways || !FMath::IsFinite(Item.Yaw))
 		{
 			OutError = TEXT("Invalid furniture placement data.");
 			return false;

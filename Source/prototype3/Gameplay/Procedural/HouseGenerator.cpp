@@ -11,6 +11,7 @@
 #include "Engine/StaticMesh.h"
 #include "Gameplay/Procedural/HouseStyle.h"
 #include "Gameplay/Procedural/HouseNavigation.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "UObject/ConstructorHelpers.h"
@@ -61,6 +62,14 @@ const TCHAR* FurnitureComponentNames[] = {TEXT("FurnitureSofa"), TEXT("Furniture
 		TEXT("FurnitureTVStand"), TEXT("FurnitureArmchair"), TEXT("FurnitureBookshelf"), TEXT("FurnitureStove"), TEXT("FurnitureDiningTable"),
 		TEXT("FurnitureDiningChair"), TEXT("FurnitureBathtub"), TEXT("FurnitureDresser"), TEXT("FurnitureHallTable")};
 static_assert(UE_ARRAY_COUNT(FurnitureComponentNames) == static_cast<int32>(EHouseFurnitureType::Count));
+
+struct FDebrisLook { const TCHAR* Name; FLinearColor Color; bool bShadow; };
+const FDebrisLook DebrisLooks[] = {
+	{TEXT("DebrisRubble"), FLinearColor(.09f, .085f, .075f), true}, {TEXT("DebrisPaper"), FLinearColor(.3f, .28f, .22f), false},
+	{TEXT("DebrisClothes"), FLinearColor(.05f, .06f, .075f), false}, {TEXT("DebrisBag"), FLinearColor(.05f, .035f, .025f), true},
+	{TEXT("DebrisPlank"), FLinearColor(.1f, .065f, .035f), true}, {TEXT("DebrisGlass"), FLinearColor(.12f, .16f, .16f), false},
+	{TEXT("DebrisMould"), FLinearColor(.015f, .022f, .012f), false}, {TEXT("DebrisBlood"), FLinearColor(.06f, .004f, .003f), false}};
+static_assert(UE_ARRAY_COUNT(DebrisLooks) == static_cast<int32>(EHouseDebrisType::Count));
 }
 
 AHouseGenerator::AHouseGenerator()
@@ -82,6 +91,17 @@ AHouseGenerator::AHouseGenerator()
 		Component->SetCollisionProfileName(TEXT("BlockAll"));
 		Component->SetCanEverAffectNavigation(true);
 		FurnitureMeshes.Add(Component);
+	}
+	for (const FDebrisLook& Look : DebrisLooks)
+	{
+		UInstancedStaticMeshComponent* Component = CreateDefaultSubobject<UInstancedStaticMeshComponent>(FName(Look.Name));
+		Component->SetupAttachment(GetRootComponent());
+		Component->SetMobility(EComponentMobility::Movable);
+		Component->SetStaticMesh(DefaultBlockMesh);
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component->SetCanEverAffectNavigation(false);
+		Component->SetCastShadow(Look.bShadow);
+		DebrisMeshes.Add(Component);
 	}
 	for (UInstancedStaticMeshComponent* Component : {Floors.Get(), Walls.Get(), Roof.Get()})
 	{
@@ -141,6 +161,9 @@ void AHouseGenerator::GenerateHouse()
 	FurnitureMeshes.Reset();
 	for (const TCHAR* Name : FurnitureComponentNames)
 		FurnitureMeshes.Add(CastChecked<UInstancedStaticMeshComponent>(GetDefaultSubobjectByName(FName(Name))));
+	DebrisMeshes.Reset();
+	for (const FDebrisLook& Look : DebrisLooks)
+		DebrisMeshes.Add(CastChecked<UInstancedStaticMeshComponent>(GetDefaultSubobjectByName(FName(Look.Name))));
 	FHouseLayout NewLayout;
 	FString Error;
 	UStaticMesh* Mesh = Style && Style->BlockMesh ? Style->BlockMesh.Get() : DefaultBlockMesh.Get();
@@ -217,6 +240,13 @@ void AHouseGenerator::GenerateHouse()
 		Component->SetStaticMesh(FurnitureMesh);
 		Component->SetMaterial(0, Palette && Palette->Material ? Palette->Material.Get() : Style && Style->FurnitureMaterial ? Style->FurnitureMaterial.Get() : FurnitureMesh->GetMaterial(0));
 	}
+	for (int32 Index = 0; Index < DebrisMeshes.Num(); ++Index)
+	{
+		DebrisMeshes[Index]->Modify();
+		DebrisMeshes[Index]->ClearInstances();
+		if (UMaterialInstanceDynamic* Material = DebrisMeshes[Index]->CreateAndSetMaterialInstanceDynamic(0))
+			Material->SetVectorParameterValue(TEXT("Color"), DebrisLooks[Index].Color);
+	}
 	Floors->SetMaterial(0, Style && Style->FloorMaterial ? Style->FloorMaterial.Get() : Mesh->GetMaterial(0));
 	Walls->SetMaterial(0, Style && Style->WallMaterial ? Style->WallMaterial.Get() : Mesh->GetMaterial(0));
 	Roof->SetMaterial(0, Style && Style->RoofMaterial ? Style->RoofMaterial.Get() : Mesh->GetMaterial(0));
@@ -235,6 +265,10 @@ void AHouseGenerator::GenerateHouse()
 	if (!Request.bUseGenerationRanges && (Request.WidthCells != GeneratedSettings.WidthCells || Request.DepthCells != GeneratedSettings.DepthCells))
 		GenerationSummary += FString::Printf(TEXT(" Expanded envelope from %d x %d to %d x %d cells; disable Allow Larger Footprint for strict limits."),
 			Request.WidthCells, Request.DepthCells, GeneratedSettings.WidthCells, GeneratedSettings.DepthCells);
+	if (Layout.Event != EHouseEvent::None)
+		GenerationSummary += FString::Printf(TEXT(" Story: %s, %s."),
+			*StaticEnum<EHouseEvent>()->GetDisplayNameTextByValue(static_cast<int64>(Layout.Event)).ToString(),
+			*StaticEnum<EHouseRuin>()->GetDisplayNameTextByValue(static_cast<int64>(Layout.Ruin)).ToString());
 	GenerationSummary += TEXT(" Your input controls are unchanged.");
 	SizeSummary = Layout.SizeSummary;
 	LastError.Reset();
@@ -257,11 +291,12 @@ void AHouseGenerator::ClearHouse()
 		Component->Modify();
 		Component->ClearInstances();
 	}
-	for (UInstancedStaticMeshComponent* Component : FurnitureMeshes)
-	{
-		Component->Modify();
-		Component->ClearInstances();
-	}
+	for (const TArray<TObjectPtr<UInstancedStaticMeshComponent>>* Components : {&FurnitureMeshes, &DebrisMeshes})
+		for (UInstancedStaticMeshComponent* Component : *Components)
+		{
+			Component->Modify();
+			Component->ClearInstances();
+		}
 	ClearLabels();
 	Layout = FHouseLayout();
 	GeneratedSeed = 0;
@@ -365,12 +400,23 @@ void AHouseGenerator::BuildGeometry()
 		UInstancedStaticMeshComponent* Component = FurnitureMeshes[static_cast<int32>(Item.Type)];
 		const FBox Bounds = Component->GetStaticMesh()->GetBoundingBox();
 		const FVector Scale = Rule.Size / Bounds.GetSize();
-		const FQuat Rotation(FVector::UpVector, Item.QuarterTurns * UE_HALF_PI);
-		const FVector Center(Item.Center.X, Item.Center.Y, Rule.Size.Z * 0.5);
+		const FQuat Upright(FVector::UpVector, Item.QuarterTurns * UE_HALF_PI + FMath::DegreesToRadians(Item.Yaw));
+		const FQuat Rotation = Item.Pose == EHouseFurniturePose::FallenForward ? Upright * FQuat(FVector::ForwardVector, -UE_HALF_PI) :
+			Item.Pose == EHouseFurniturePose::FallenSideways ? Upright * FQuat(FVector::RightVector, UE_HALF_PI) : Upright;
+		const double Height = FHouseSpatial::FurnitureSize(S, Item).Z;
+		const FVector Center(Item.Center.X, Item.Center.Y, Height * 0.5);
 		Component->AddInstance(FTransform(Rotation, Center - Rotation.RotateVector(Bounds.GetCenter() * Scale), Scale));
 		AddLabel(StaticEnum<EHouseFurnitureType>()->GetDisplayNameTextByValue(static_cast<int64>(Item.Type)).ToString() +
 			(S.Household.Profile == EHouseholdProfile::None ? FString() : TEXT(" / ") + StaticEnum<EHouseFurnitureStyle>()->GetDisplayNameTextByValue(static_cast<int64>(S.Household.FurnitureStyle)).ToString()),
-			FVector(Item.Center.X, Item.Center.Y, Rule.Size.Z + 2), FColor(10, 20, 35));
+			FVector(Item.Center.X, Item.Center.Y, Height + 2), FColor(10, 20, 35));
+	}
+	for (const FHouseDebris& Piece : Layout.Debris)
+	{
+		UInstancedStaticMeshComponent* Component = DebrisMeshes[static_cast<int32>(Piece.Type)];
+		const FBox Bounds = Component->GetStaticMesh()->GetBoundingBox();
+		const FVector Scale = Piece.Size / Bounds.GetSize();
+		const FQuat Rotation = FRotator(Piece.Pitch, Piece.Yaw, 0).Quaternion();
+		Component->AddInstance(FTransform(Rotation, Piece.Center - Rotation.RotateVector(Bounds.GetCenter() * Scale), Scale));
 	}
 	SetRoofHoles({});
 }
@@ -425,7 +471,7 @@ void AHouseGenerator::DrawLayoutDebug()
 	{
 		if (!GeneratedSettings.FurnitureRules.IsValidIndex(Item.RuleIndex)) continue;
 		DrawRegion(FHouseSpatial::FurnitureBody(GeneratedSettings, Item), 0,
-			GeneratedSettings.FurnitureRules[Item.RuleIndex].Size.Z, FColor::Red);
+			FHouseSpatial::FurnitureSize(GeneratedSettings, Item).Z, FColor::Red);
 		DrawRegion(FHouseSpatial::FurnitureAccess(GeneratedSettings, Item), 5, 8, FColor::Orange);
 	}
 	for (const FHouseWall& Wall : Layout.Walls)

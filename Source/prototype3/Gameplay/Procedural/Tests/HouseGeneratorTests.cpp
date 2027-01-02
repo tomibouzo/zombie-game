@@ -5,6 +5,8 @@
 #include "Gameplay/Procedural/HouseFurnishing.h"
 #include "Components/TextRenderComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Gameplay/Procedural/HouseSpatial.h"
 #include "Engine/World.h"
 
 namespace
@@ -164,6 +166,30 @@ bool FHouseGeometryTest::RunTest(const FString& Parameters)
 		int32 FurnitureInstances = 0;
 		for (UInstancedStaticMeshComponent* Component : House->FurnitureMeshes) FurnitureInstances += Component->GetInstanceCount();
 		TestEqual(TEXT("Furniture geometry matches placements"), FurnitureInstances, House->Layout.Furniture.Num());
+		int32 DebrisInstances = 0;
+		for (UInstancedStaticMeshComponent* Component : House->DebrisMeshes)
+		{
+			DebrisInstances += Component->GetInstanceCount();
+			TestTrue(TEXT("Debris never blocks anything"), Component->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+		}
+		TestEqual(TEXT("Debris geometry matches the layout"), DebrisInstances, House->Layout.Debris.Num());
+		TestTrue(TEXT("Only planned buildings have a story"), (House->Layout.Event != EHouseEvent::None) == (Seed >= 24));
+		for (const FHouseFurniturePlacement& Item : House->Layout.Furniture)
+		{
+			if (Item.Pose == EHouseFurniturePose::Standing && Item.Yaw == 0) continue;
+			const UInstancedStaticMeshComponent* Component = House->FurnitureMeshes[static_cast<int32>(Item.Type)];
+			const FBox2D Body = FHouseSpatial::FurnitureBody(House->GeneratedSettings, Item);
+			const double Height = FHouseSpatial::FurnitureSize(House->GeneratedSettings, Item).Z;
+			bool bMatches = false;
+			for (int32 Instance = 0; Instance < Component->GetInstanceCount() && !bMatches; ++Instance)
+			{
+				FTransform Local;
+				Component->GetInstanceTransform(Instance, Local);
+				const FBox Box = Component->GetStaticMesh()->GetBoundingBox().TransformBy(Local);
+				bMatches = Box.Min.Equals(FVector(Body.Min.X, Body.Min.Y, 0), .1) && Box.Max.Equals(FVector(Body.Max.X, Body.Max.Y, Height), .1);
+			}
+			TestTrue(TEXT("Fallen and crooked furniture is drawn where the layout says"), bMatches);
+		}
 		TArray<UTextRenderComponent*> Labels;
 		House->GetComponents(Labels);
 		TestEqual(TEXT("Room and furniture labels do not accumulate"), Labels.Num(), House->Layout.Rooms.Num() + House->Layout.Furniture.Num());
@@ -256,6 +282,8 @@ bool FHouseGeometryTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Other builder is untouched"), Neighbour->Walls->GetInstanceCount(), NeighbourWalls);
 	for (UInstancedStaticMeshComponent* Component : House->FurnitureMeshes)
 		TestEqual(TEXT("Furniture instances clear"), Component->GetInstanceCount(), 0);
+	for (UInstancedStaticMeshComponent* Component : House->DebrisMeshes)
+		TestEqual(TEXT("Debris instances clear"), Component->GetInstanceCount(), 0);
 	TArray<UTextRenderComponent*> ClearedLabels;
 	House->GetComponents(ClearedLabels);
 	TestEqual(TEXT("Generated labels clear"), ClearedLabels.Num(), 0);

@@ -4,6 +4,7 @@
 #include "Gameplay/Procedural/HouseNavigation.h"
 #include "Gameplay/Procedural/HouseRoomRules.h"
 #include "Gameplay/Procedural/HouseSizing.h"
+#include "Gameplay/Procedural/HouseStory.h"
 #include "Gameplay/Procedural/HouseWalls.h"
 #include "Gameplay/Procedural/HouseWindows.h"
 
@@ -71,7 +72,7 @@ bool FHouseLayoutGenerator::ValidateSettings(const FHouseGenerationSettings& S, 
 		for (EHouseRoomType Type : Rule.AllowedRooms)
 			if (Type > EHouseRoomType::Storage) { OutError = TEXT("Unknown room type in furniture rule."); return false; }
 	}
-	return FHouseSizing::ValidateSettings(S, OutError) && FHouseHousehold::ValidateSettings(S, OutError) && FHouseNavigation::ValidateSettings(S, OutError) && FHouseRoomRules::ValidateSettings(S, OutError);
+	return FHouseSizing::ValidateSettings(S, OutError) && FHouseHousehold::ValidateSettings(S, OutError) && FHouseNavigation::ValidateSettings(S, OutError) && FHouseRoomRules::ValidateSettings(S, OutError) && FHouseStory::ValidateSettings(S, OutError);
 }
 
 bool FHouseLayoutGenerator::Validate(const FHouseGenerationSettings& S, const FHouseLayout& Layout, FString& OutError)
@@ -160,5 +161,5 @@ bool FHouseLayoutGenerator::Validate(const FHouseGenerationSettings& S, const FH
 	for (const FHouseRoom& Room : Layout.Rooms)
 		if (Room.RoomType > EHouseRoomType::Storage) { OutError = TEXT("Unknown or incompatible room type."); return false; }
 	if (!Building.CheckRooms(S, Layout, OutError)) return false;
-	return FHouseSizing::Validate(S, Layout, OutError) && FHouseHousehold::Validate(S, Layout, OutError) && FHouseFurnishing::Validate(S, Layout, OutError) && FHouseRoomRules::Validate(S, Layout, OutError);
+	return FHouseSizing::Validate(S, Layout, OutError) && FHouseHousehold::Validate(S, Layout, OutError) && FHouseFurnishing::Validate(S, Layout, OutError) && FHouseRoomRules::Validate(S, Layout, OutError) && FHouseStory::Validate(S, Layout, OutError);
 }

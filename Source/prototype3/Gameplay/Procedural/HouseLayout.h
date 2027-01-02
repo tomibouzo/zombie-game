@@ -176,6 +176,74 @@ enum class EHouseFurnitureType : uint8
 	Count UMETA(Hidden)
 };
 
+/** What happened to the people who lived here. */
+UENUM(BlueprintType)
+enum class EHouseEvent : uint8
+{
+	None UMETA(DisplayName="Picked By Seed"),
+	LeftInARush,
+	Struggle
+};
+
+/** How far about six months without anyone have worn the building down. */
+UENUM(BlueprintType)
+enum class EHouseRuin : uint8
+{
+	None UMETA(DisplayName="Picked By Seed"),
+	WellKept,
+	Decayed,
+	FallingApart
+};
+
+UENUM(BlueprintType)
+enum class EHouseFurniturePose : uint8
+{
+	Standing,
+	/** Lying on its front or back: depth and height trade places. */
+	FallenForward,
+	/** Lying on its side: width and height trade places. */
+	FallenSideways
+};
+
+UENUM(BlueprintType)
+enum class EHouseDebrisType : uint8
+{
+	Rubble,
+	Paper,
+	Clothes,
+	Bag,
+	Plank,
+	Glass,
+	Mould,
+	Blood,
+	Count UMETA(Hidden)
+};
+
+/** Signs of what happened and of decay. Every building gets one event and one level of ruin. */
+USTRUCT(BlueprintType)
+struct PROTOTYPE3_API FHouseStorySettings
+{
+	GENERATED_BODY()
+	/** Original Random Layout never gets a story. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
+	bool bTellStory = true;
+	/** Choose one to see it, or let the seed pick using the shares below. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story", meta=(EditCondition="bTellStory"))
+	EHouseEvent Event = EHouseEvent::None;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story", meta=(EditCondition="bTellStory"))
+	EHouseRuin Ruin = EHouseRuin::None;
+	/** Share of buildings where a struggle happened. The rest were left in a rush. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story", meta=(ClampMin="0", ClampMax="1", EditCondition="bTellStory"))
+	float StruggleShare = 0.4f;
+	/** Relative shares: 1, 3 and 2 mean that out of six buildings one is well kept, three are decayed and two are falling apart. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story", meta=(ClampMin="0", ClampMax="100", EditCondition="bTellStory"))
+	float WellKeptShare = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story", meta=(ClampMin="0", ClampMax="100", EditCondition="bTellStory"))
+	float DecayedShare = 3;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story", meta=(ClampMin="0", ClampMax="100", EditCondition="bTellStory"))
+	float FallingApartShare = 2;
+};
+
 /** Labels select rooms without changing their physical type or household purpose. */
 USTRUCT(BlueprintType)
 struct PROTOTYPE3_API FHouseRoomTagAssignment
@@ -448,6 +516,9 @@ struct PROTOTYPE3_API FHouseGenerationSettings
 	/** Bounded room arrangements. 1 preserves the original seed results; increase to try rearrangement. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="House Controls|Furniture", meta=(ClampMin="1", ClampMax="8"))
 	int32 FurnitureArrangementAttempts = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="House Controls|Story")
+	FHouseStorySettings Story;
 };
 
 USTRUCT(BlueprintType)
@@ -561,6 +632,34 @@ struct PROTOTYPE3_API FHouseFurniturePlacement
 	/** Side a person reaches the piece from, when that is not its front. A chair at a desk is reached from behind or beside. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
 	int32 AccessTurns = INDEX_NONE;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
+	EHouseFurniturePose Pose = EHouseFurniturePose::Standing;
+
+	/** Degrees away from Quarter Turns, for pieces that were knocked out of place. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
+	float Yaw = 0;
+};
+
+/** Something left on a floor or wall. It never blocks movement, bullets or loot. */
+USTRUCT(BlueprintType)
+struct PROTOTYPE3_API FHouseDebris
+{
+	GENERATED_BODY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
+	EHouseDebrisType Type = EHouseDebrisType::Rubble;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
+	int32 RoomIndex = INDEX_NONE;
+	/** Local house position of the middle of the piece, in centimetres. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
+	FVector Center = FVector::ZeroVector;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
+	FVector Size = FVector::ZeroVector;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
+	float Yaw = 0;
+	/** Slant of a plank nailed to a wall. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
+	float Pitch = 0;
 };
 
 USTRUCT(BlueprintType)
@@ -593,6 +692,14 @@ struct PROTOTYPE3_API FHouseLayout
 	int32 FurnitureArrangementsTried = 0;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
 	int32 FurnitureRoomsImproved = 0;
+
+	/** None only when the story is turned off. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
+	EHouseEvent Event = EHouseEvent::None;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
+	EHouseRuin Ruin = EHouseRuin::None;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
+	TArray<FHouseDebris> Debris;
 };
 
 /** Data-only generation: no world, assets, global randomness or spawned actors. */

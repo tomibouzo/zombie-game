@@ -55,6 +55,8 @@ bool FHousePersistenceTest::RunTest(const FString& Parameters)
 	const FString SizeSummary = House->SizeSummary;
 	const TArray<int32> MainRoute = House->Layout.Navigation.MainRoute;
 	const int32 FurnitureCount = House->Layout.Furniture.Num();
+	const int32 DebrisCount = House->Layout.Debris.Num();
+	TestTrue(TEXT("Saved house tells a story"), DebrisCount > 0);
 	const int32 LabelCount = House->Layout.Rooms.Num() + FurnitureCount;
 	World->SetFlags(RF_Public | RF_Standalone);
 	// This test deliberately replaces its complete temporary map on each run.
@@ -111,6 +113,10 @@ bool FHousePersistenceTest::RunTest(const FString& Parameters)
 			int32 InstanceCount = 0;
 			for (UInstancedStaticMeshComponent* Component : House->FurnitureMeshes) InstanceCount += Component->GetInstanceCount();
 			TestEqual(TEXT("Furniture instances persist"), InstanceCount, FurnitureCount);
+			int32 DebrisInstances = 0;
+			for (UInstancedStaticMeshComponent* Component : House->DebrisMeshes) DebrisInstances += Component->GetInstanceCount();
+			TestEqual(TEXT("Debris placements persist"), House->Layout.Debris.Num(), DebrisCount);
+			TestEqual(TEXT("Debris instances persist"), DebrisInstances, DebrisCount);
 			TArray<UTextRenderComponent*> Labels;
 			House->GetComponents(Labels);
 			TestEqual(TEXT("Generated text labels persist"), Labels.Num(), LabelCount);

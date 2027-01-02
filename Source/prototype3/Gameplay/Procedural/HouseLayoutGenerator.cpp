@@ -5,6 +5,7 @@
 #include "Gameplay/Procedural/HouseRoomLists.h"
 #include "Gameplay/Procedural/HouseRoomRules.h"
 #include "Gameplay/Procedural/HouseSizing.h"
+#include "Gameplay/Procedural/HouseStory.h"
 #include "Gameplay/Procedural/HouseWindows.h"
 #include "Math/RandomStream.h"
 
@@ -51,7 +52,9 @@ bool FHouseLayoutGenerator::Generate(const FHouseGenerationSettings& S, FHouseLa
 		FHouseWindows::Generate(S, Layout);
 		// 5. Furniture.
 		if (!FHouseFurnishing::Generate(S, Layout, OutError)) return false;
-		// 6. Measurements, then a full check. Never expose an incomplete or disconnected building.
+		// 6. What happened here, and how far it has decayed.
+		FHouseStory::Tell(S, Layout);
+		// 7. Measurements, then a full check. Never expose an incomplete or disconnected building.
 		DescribeBuilding(S, Layout);
 		if (Validate(S, Layout, OutError))
 		{

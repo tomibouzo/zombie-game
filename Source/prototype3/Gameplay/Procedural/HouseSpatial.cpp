@@ -26,10 +26,26 @@ FVector2D FHouseSpatial::FurnitureFacing(int32 Turns)
 	}
 }
 
-FBox2D FHouseSpatial::FurnitureBody(const FHouseGenerationSettings& S, const FHouseFurniturePlacement& Item)
+FVector FHouseSpatial::FurnitureSize(const FHouseGenerationSettings& S, const FHouseFurniturePlacement& Item)
 {
 	const FVector& Size = S.FurnitureRules[Item.RuleIndex].Size;
-	const FVector2D Half = (Item.QuarterTurns % 2 ? FVector2D(Size.Y, Size.X) : FVector2D(Size.X, Size.Y)) * 0.5;
+	switch (Item.Pose)
+	{
+	case EHouseFurniturePose::FallenForward: return FVector(Size.X, Size.Z, Size.Y);
+	case EHouseFurniturePose::FallenSideways: return FVector(Size.Z, Size.Y, Size.X);
+	default: return Size;
+	}
+}
+
+FBox2D FHouseSpatial::FurnitureBody(const FHouseGenerationSettings& S, const FHouseFurniturePlacement& Item)
+{
+	const FVector Size = FurnitureSize(S, Item);
+	FVector2D Half = (Item.QuarterTurns % 2 ? FVector2D(Size.Y, Size.X) : FVector2D(Size.X, Size.Y)) * 0.5;
+	if (Item.Yaw != 0)
+	{
+		const double Angle = FMath::DegreesToRadians(Item.Yaw), Cos = FMath::Abs(FMath::Cos(Angle)), Sin = FMath::Abs(FMath::Sin(Angle));
+		Half = FVector2D(Half.X * Cos + Half.Y * Sin, Half.X * Sin + Half.Y * Cos);
+	}
 	return FBox2D(Item.Center - Half, Item.Center + Half);
 }
 
@@ -40,6 +56,7 @@ int32 FHouseSpatial::AccessTurns(const FHouseFurniturePlacement& Item)
 
 FBox2D FHouseSpatial::FurnitureAccess(const FHouseGenerationSettings& S, const FHouseFurniturePlacement& Item)
 {
+	if (Item.Pose != EHouseFurniturePose::Standing) return FBox2D(Item.Center, Item.Center);
 	const FBox2D Body = FurnitureBody(S, Item);
 	const int32 Turns = AccessTurns(Item);
 	const FVector2D Front = FurnitureFacing(Turns);

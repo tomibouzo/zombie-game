@@ -240,7 +240,8 @@ lists the steps, and each step is a separate part with one job:
 | 3. Room tags and spawn permissions | `HouseRoomRules` |
 | 4. Windows | `HouseWindows` |
 | 5. Furniture | `HouseFurnishing` |
-| 6. Measurements and final check | `HouseNavigation`, `HouseSizing`, `HouseLayoutValidation.cpp` |
+| 6. What happened here and decay | `HouseStory` |
+| 7. Measurements and final check | `HouseNavigation`, `HouseSizing`, `HouseLayoutValidation.cpp` |
 
 Only step 1 depends on the kind of building. `HouseBuildingType.cpp` lists the kinds: planned house
 (`HouseResidentialPlan`), office (`HouseOfficePlan`) and the original random layout (`HouseOriginalPlan`).
@@ -266,7 +267,7 @@ not as independent walls attached to each room. Short shared boundaries remain s
 opening cannot fit. Small intentional end-cap overlaps seal corners and T junctions.
 
 `HouseGenerator.h/.cpp` emits floors, walls around openings, and a roof through persistent
-instanced mesh components, plus one instanced component per furniture type. The actor owns its generated components and text labels; regeneration never searches
+instanced mesh components, plus one instanced component per furniture type and per kind of debris. The actor owns its generated components and text labels; regeneration never searches
 for or deletes other level actors. Geometry and layout logic have separate responsibilities.
 
 ## Room types, furniture, and windows
@@ -337,6 +338,28 @@ bathroom that cannot fit it fails that attempt, and generation tries the next se
 Loot and zombie placement, lamps and the walkability checks use each piece's final body and access
 area (`FHouseSpatial`), so they follow the groups automatically.
 
+### What happened here
+
+Every planned building gets one event and one level of ruin, picked by its seed (`House Controls > Story`):
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| Event | Picked By Seed | Left In A Rush or Struggle; choose one to see it |
+| Ruin | Picked By Seed | Well Kept, Decayed or Falling Apart; choose one to see it |
+| Struggle Share | 0.4 | Two of five buildings had a struggle, the rest were left in a rush |
+| Well Kept / Decayed / Falling Apart Share | 1 / 3 / 2 | Out of six buildings, as if about six months had passed |
+
+- **Left in a rush:** pushed chairs, clothes in front of wardrobes and beds, a forgotten bag, papers.
+- **Struggle:** overturned chairs, tables and shelves, blood with a drag trail in one room, boarded windows.
+- **Ruin:** mould on walls, glass under windows, rubble, loose planks and, when falling apart, toppled furniture.
+
+Each piece is moved only if it still fits and every walking route in its room stays open at `Walkway Width`;
+otherwise it stays where it was. Kitchen counters, appliances and bathroom fittings never move, and desks
+and bedside tables never fall because they carry lamps. Offices and buildings without a household only get
+debris. Debris has no collision. Flat pieces may lie anywhere; raised ones only where loot never spawns (in
+front of furniture and around doorways), so they cannot hide it. Nothing in this step can make a layout fail.
+Turn off `Tell Story` for a clean building. Original Random Layout never gets a story.
+
 `Walkway Width` (default 90 cm) is used to test routes between all door anchors and furniture
 fronts. The solver expands obstacles by half this width and searches a coordinate-compressed
 visibility grid. It also rejects furniture overlap, blocked front access, furniture above the
@@ -394,6 +417,8 @@ For headless execution, pass:
   the right way, and rejection of invalid group links.
 - `RoomLists`: every added piece appears, saved catalogues gain the lists, the setting turns them off,
   and a bath never costs a room its sink or toilet.
+- `Story`: 216 stories over 36 buildings; every route and loot zone survives, built-in furniture stays,
+  shares match the settings, and bad settings or debris are rejected.
 - `HouseholdProfiles`: 150 seeded profile/pattern/difficulty cases, deterministic furniture, bedroom/office
   requirements, category eligibility, vacant houses, room overrides, and infeasible profiles.
 - `SizingAndHallways`: 120 seeded compact plans across difficulties, physical bedroom/bathroom
