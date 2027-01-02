@@ -1,6 +1,7 @@
 #include "Gameplay/Procedural/Encounter/HouseEncounter.h"
 #include "Gameplay/Procedural/Encounter/HouseEncounterPlacement.h"
 #include "Gameplay/Procedural/Encounter/HouseEncounterSupport.h"
+#include "Gameplay/Procedural/Encounter/HouseLamp.h"
 #include "Gameplay/AI/Zombies/ZombieCharacter.h"
 #include "Gameplay/Procedural/HouseGenerator.h"
 #include "Gameplay/Procedural/HouseGenerationPreset.h"
@@ -14,11 +15,10 @@
 #include "Core/PlayerControllers/prototype3PlayerController.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/PointLightComponent.h"
+#include "Core/Lighting/NightLightingSettings.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/Engine.h"
-#include "Engine/PointLight.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -158,6 +158,11 @@ bool AHouseEncounter::BeginLayoutAttempt()
 		RecoverPlacement(GenerationError);
 		return State == EHouseEncounterState::Preparing;
 	}
+	// Open the roof before navigation builds, so the navmesh is made once from the final shape.
+	const auto* Lighting = GetDefault<UNightLightingSettings>();
+	const FVector Moonlight = GetActorTransform().InverseTransformVectorNoScale(Lighting->MoonRotation().Vector());
+	Night = FHouseNightPlan::Make(House->GeneratedSettings, House->Layout, House->GeneratedSeed, Moonlight, *Lighting);
+	if (!Night.RoofHoles.IsEmpty()) House->SetRoofHoles(Night.RoofHoles);
 	House->SetActorHiddenInGame(true);
 	const FHouseWall* Entrance = House->Layout.Walls.FindByPredicate([](const FHouseWall& Wall)
 		{ return Wall.RoomB == INDEX_NONE && Wall.Opening == EHouseOpening::Door; });
@@ -262,19 +267,13 @@ bool AHouseEncounter::Activate()
 	Placement = MoveTemp(Candidate);
 	PreviousFeet = Placement.PlayerFeet;
 	for (AActor* Actor : OwnedActors) if (IsValid(Actor)) Actor->SetActorHiddenInGame(false);
-	for (const FHouseRoom& Room : House->Layout.Rooms)
+	for (const FHouseLampPlan& Plan : Night.Lamps)
 	{
-		const float Cell = House->GeneratedSettings.CellSize;
-		auto* Light = GetWorld()->SpawnActor<APointLight>(GetActorTransform().TransformPosition(FVector(
-			(Room.Min.X+Room.Max.X)*Cell*.5, (Room.Min.Y+Room.Max.Y)*Cell*.5, House->GeneratedSettings.WallHeight-35)), FRotator::ZeroRotator);
-		if (Light)
-		{
-			Light->SetOwner(this);
-			Light->GetLightComponent()->SetMobility(EComponentMobility::Movable);
-			Light->PointLightComponent->SetIntensity(3500);
-			Light->PointLightComponent->SetAttenuationRadius(1400);
-			OwnedActors.Add(Light);
-		}
+		auto* Lamp = GetWorld()->SpawnActor<AHouseLamp>(GetActorTransform().TransformPosition(Plan.Position), GetActorRotation());
+		if (!Lamp) continue;
+		Lamp->SetOwner(this);
+		Lamp->Setup(Plan);
+		OwnedActors.Add(Lamp);
 	}
 	auto* Marker = NewObject<UTextRenderComponent>(House);
 	House->AddInstanceComponent(Marker);
