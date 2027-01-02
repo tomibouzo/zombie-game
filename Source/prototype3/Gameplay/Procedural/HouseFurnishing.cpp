@@ -50,12 +50,23 @@ namespace
 		const FBox2D Body = FHouseFurnishing::Footprint(S, Item);
 		const FBox2D Access = AccessArea(S, Item);
 		const FBox2D Bounds = RoomBounds(S, Room);
+		// A piece being placed has no index yet, and nothing can belong to it.
+		auto SameGroup = [&](const FHouseFurniturePlacement& Other, int32 OtherIndex)
+		{
+			return Item.GroupAnchor == OtherIndex || (IgnoreIndex != INDEX_NONE && Other.GroupAnchor == IgnoreIndex);
+		};
 		if (!Contains(Bounds, Body) || !Contains(Bounds, Access)) return false;
 		for (int32 I = 0; I < L.Furniture.Num(); ++I)
 		{
 			const FHouseFurniturePlacement& Other = L.Furniture[I];
 			if (I == IgnoreIndex || Other.RoomIndex != Item.RoomIndex) continue;
 			const FBox2D OtherBody = FHouseFurnishing::Footprint(S, Other);
+			if (SameGroup(Other, I))
+			{
+				// A chair belongs in the space its desk keeps free; only the bodies must stay apart.
+				if (Overlaps(Body, OtherBody)) return false;
+				continue;
+			}
 			if (Overlaps(Body.ExpandBy(5.0), OtherBody) || Overlaps(Access, OtherBody) || Overlaps(Body, AccessArea(S, Other))) return false;
 		}
 		for (const FHouseWall& Wall : L.Walls)
@@ -79,6 +90,67 @@ namespace
 		}
 		return true;
 	}
+
+	struct FPairing
+	{
+		EHouseFurnitureType Main, Companion;
+		int32 Count;
+		// Whether the companion may stand elsewhere in the room. A stray bedside table or chair looks wrong.
+		bool bMayStandApart;
+	};
+	// Pieces that only make sense together. The main piece finds a place where its companions fit too.
+	const FPairing Pairings[] = {
+		{EHouseFurnitureType::Bed, EHouseFurnitureType::BedsideTable, 2, false},
+		{EHouseFurnitureType::SingleBed, EHouseFurnitureType::BedsideTable, 1, false},
+		{EHouseFurnitureType::Desk, EHouseFurnitureType::Chair, 1, false},
+		{EHouseFurnitureType::Sofa, EHouseFurnitureType::CoffeeTable, 1, false},
+		{EHouseFurnitureType::KitchenCounter, EHouseFurnitureType::Fridge, 1, true},
+		{EHouseFurnitureType::Toilet, EHouseFurnitureType::Sink, 1, true}};
+
+	/** Places for a companion around its main piece, best first. */
+	TArray<FHouseFurniturePlacement> CompanionSpots(const FHouseGenerationSettings& S, const FHouseFurniturePlacement& Main,
+		int32 MainIndex, int32 RuleIndex, FRandomStream& Random)
+	{
+		const FHouseFurnitureRule& Rule = S.FurnitureRules[RuleIndex];
+		const FVector MainSize = S.FurnitureRules[Main.RuleIndex].Size;
+		const FVector2D Front = Facing(Main.QuarterTurns), Side(-Front.Y, Front.X);
+		FHouseFurniturePlacement Item;
+		Item.RoomIndex = Main.RoomIndex;
+		Item.RuleIndex = RuleIndex;
+		Item.Type = Rule.Type;
+		Item.QuarterTurns = Main.QuarterTurns;
+		Item.GroupAnchor = MainIndex;
+		TArray<FHouseFurniturePlacement> Spots;
+		if (Rule.Type == EHouseFurnitureType::Chair)
+		{
+			// Facing the desk, in the middle if possible, and reached from behind or from either side.
+			Item.QuarterTurns = (Main.QuarterTurns + 2) % 4;
+			const double Slide = FMath::Max(0.0, (MainSize.X - Rule.Size.X) * 0.5 - 5);
+			for (const double Offset : {0.0, Slide, -Slide})
+				for (const int32 Turn : {0, 1, 3})
+				{
+					Item.Center = Main.Center + Front * ((MainSize.Y + Rule.Size.Y) * 0.5 + 5) + Side * Offset;
+					Item.AccessTurns = (Main.QuarterTurns + Turn) % 4;
+					Spots.Add(Item);
+				}
+		}
+		else if (Rule.Type == EHouseFurnitureType::CoffeeTable)
+		{
+			Item.Center = Main.Center + Front * ((MainSize.Y + Rule.Size.Y) * 0.5 + 45);
+			Spots.Add(Item);
+		}
+		else
+		{
+			// Beside the main piece, with both backs on the same wall.
+			const double First = Random.RandRange(0, 1) ? 1 : -1;
+			for (const double Sign : {First, -First})
+			{
+				Item.Center = Main.Center + Side * (Sign * ((MainSize.X + Rule.Size.X) * 0.5 + 6)) + Front * ((Rule.Size.Y - MainSize.Y) * 0.5);
+				Spots.Add(Item);
+			}
+		}
+		return Spots;
+	}
 }
 
 FBox2D FHouseFurnishing::Footprint(const FHouseGenerationSettings& S, const FHouseFurniturePlacement& Item)
@@ -99,12 +171,29 @@ bool FHouseFurnishing::FindWalkPaths(const FHouseGenerationSettings& S, const FH
 	for (const FHouseWall& Wall : L.Walls)
 		if (Wall.Opening == EHouseOpening::Door && (Wall.RoomA == RoomIndex || Wall.RoomB == RoomIndex))
 			Anchors.Add(DoorCenter(S, Wall) + Inward(Room, Wall) * (S.WallThickness * 0.5 + 5 + Radius));
-	for (const FHouseFurniturePlacement& Item : L.Furniture)
+	for (int32 Index = 0; Index < L.Furniture.Num(); ++Index)
 	{
+		const FHouseFurniturePlacement& Item = L.Furniture[Index];
 		if (Item.RoomIndex != RoomIndex) continue;
 		const FBox2D Body = Footprint(S, Item);
 		Obstacles.Add(Body.ExpandBy(Radius));
-		Anchors.Add(Item.Center + Facing(Item.QuarterTurns) * (Body.GetExtent() + FVector2D(Radius + 1)));
+		// A desk is reached through its chair, and a sofa past its table. Those pieces bring their own route.
+		const FBox2D Access = AccessArea(S, Item);
+		if (L.Furniture.ContainsByPredicate([&](const FHouseFurniturePlacement& Other)
+			{ return Other.GroupAnchor == Index && Overlaps(Access, Footprint(S, Other)); })) continue;
+		const FVector2D Front = Facing(FHouseSpatial::AccessTurns(Item));
+		FVector2D Anchor = Item.Center + Front * (Body.GetExtent() + FVector2D(Radius + 1));
+		if (L.Furniture.IsValidIndex(Item.GroupAnchor))
+		{
+			// Stand just clear of the main piece: a narrow bedside table is reached from beside the bed.
+			const FBox2D Main = Footprint(S, L.Furniture[Item.GroupAnchor]).ExpandBy(Radius);
+			if (Main.IsInsideOrOn(Anchor))
+			{
+				if (Front.X == 0) Anchor.X = Item.Center.X < Main.GetCenter().X ? Main.Min.X - 1 : Main.Max.X + 1;
+				else Anchor.Y = Item.Center.Y < Main.GetCenter().Y ? Main.Min.Y - 1 : Main.Max.Y + 1;
+			}
+		}
+		Anchors.Add(Anchor);
 	}
 	if (Anchors.IsEmpty()) return false;
 	// Coordinate-compressed visibility grid. Its size depends on furniture/doors, not room dimensions.
@@ -187,22 +276,54 @@ bool FHouseFurnishing::Generate(const FHouseGenerationSettings& S, FHouseLayout&
 		if (IsBed(S.FurnitureRules[A].Type) != IsBed(S.FurnitureRules[B].Type)) return IsBed(S.FurnitureRules[A].Type);
 		return S.Household.Profile != EHouseholdProfile::None && S.FurnitureRules[A].bEssential && !S.FurnitureRules[B].bEssential;
 	});
+	// Planned buildings never keep a bathroom without a toilet, when the catalogue offers one for it.
+	auto NeedsToilet = [&](int32 RoomIndex)
+	{
+		if (S.Navigation.Pattern == EHouseLayoutPattern::LegacyRandom || L.Rooms[RoomIndex].RoomType != EHouseRoomType::Bathroom) return false;
+		return RuleOrder.ContainsByPredicate([&](int32 I)
+			{ return S.FurnitureRules[I].Type == EHouseFurnitureType::Toilet && FHouseRoomRules::WantsFurniture(S, L.Rooms[RoomIndex], RoomIndex, I); });
+	};
+	auto MustHave = [&](int32 RoomIndex, EHouseFurnitureType Type)
+	{
+		return FHouseRoomRules::RequiresFurniture(S, L.Rooms[RoomIndex], Type) || (Type == EHouseFurnitureType::Toilet && NeedsToilet(RoomIndex));
+	};
 	const int32 PrimaryRoom = FHouseNavigation::Measure(L).DeepestRoom;
 	for (int32 RoomIndex = 0; RoomIndex < L.Rooms.Num(); ++RoomIndex)
 	{
 		const FBox2D Room = RoomBounds(S, L.Rooms[RoomIndex]);
-		auto TryArrangement = [&](FRandomStream& ArrangementRandom)
+		auto TryArrangement = [&](FRandomStream& ArrangementRandom, bool bFullGroups, bool bCornersFirst)
 		{
-			TArray<int32> RoomOrder = RuleOrder;
+			TArray<int32> RoomOrder;
+			for (int32 RuleIndex : RuleOrder)
+				if (FHouseRoomRules::WantsFurniture(S, L.Rooms[RoomIndex], RoomIndex, RuleIndex)) RoomOrder.Add(RuleIndex);
 			RoomOrder.StableSort([&](int32 A, int32 B)
 			{
-				return FHouseRoomRules::RequiresFurniture(S, L.Rooms[RoomIndex], S.FurnitureRules[A].Type) &&
-					!FHouseRoomRules::RequiresFurniture(S, L.Rooms[RoomIndex], S.FurnitureRules[B].Type);
+				return MustHave(RoomIndex, S.FurnitureRules[A].Type) && !MustHave(RoomIndex, S.FurnitureRules[B].Type);
 			});
+			auto RuleFor = [&](EHouseFurnitureType Type)
+			{ return RoomOrder.IndexOfByPredicate([&](int32 I) { return S.FurnitureRules[I].Type == Type; }); };
+			// A companion never goes before its main piece, whatever the catalogue order or requirements say.
+			for (const FPairing& Pair : Pairings)
+			{
+				const int32 Main = RuleFor(Pair.Main), Companion = RuleFor(Pair.Companion);
+				if (Main == INDEX_NONE || Companion == INDEX_NONE || Companion > Main) continue;
+				const int32 MainRule = RoomOrder[Main];
+				RoomOrder.RemoveAt(Main);
+				RoomOrder.Insert(MainRule, Companion);
+			}
 			for (int32 RuleIndex : RoomOrder)
 			{
 				const FHouseFurnitureRule& Rule = S.FurnitureRules[RuleIndex];
-				if (!FHouseRoomRules::WantsFurniture(S, L.Rooms[RoomIndex], RoomIndex, RuleIndex)) continue;
+				if (L.Furniture.ContainsByPredicate([&](const FHouseFurniturePlacement& F)
+					{ return F.RoomIndex == RoomIndex && F.RuleIndex == RuleIndex && F.GroupAnchor != INDEX_NONE; })) continue;
+				bool bNeedsMain = false;
+				for (const FPairing& Pair : Pairings)
+					bNeedsMain |= Pair.Companion == Rule.Type && !Pair.bMayStandApart && RuleFor(Pair.Main) != INDEX_NONE;
+				if (bNeedsMain && !MustHave(RoomIndex, Rule.Type))
+				{
+					++L.SkippedFurnitureCount;
+					continue;
+				}
 				TArray<FHouseFurniturePlacement> Candidates;
 				for (int32 Turn = 0; Turn < 4; ++Turn)
 				{
@@ -235,16 +356,59 @@ bool FHouseFurnishing::Generate(const FHouseGenerationSettings& S, FHouseLayout&
 					}
 				}
 				for (int32 I = Candidates.Num() - 1; I > 0; --I) Candidates.Swap(I, ArrangementRandom.RandRange(0, I));
-				bool bPlaced = false;
+				if (bCornersFirst)
+				{
+					// Tight rooms: groups in corners leave longer stretches of wall for the rest.
+					auto InCorner = [&](const FHouseFurniturePlacement& Item)
+					{
+						const FBox2D Body = Footprint(S, Item);
+						return (Body.Min.X - Room.Min.X < 1 || Room.Max.X - Body.Max.X < 1) && (Body.Min.Y - Room.Min.Y < 1 || Room.Max.Y - Body.Max.Y < 1);
+					};
+					Candidates.StableSort([&](const FHouseFurniturePlacement& A, const FHouseFurniturePlacement& B) { return InCorner(A) && !InCorner(B); });
+				}
+				struct FCompanion { int32 RuleIndex, Count; };
+				TArray<FCompanion> Companions;
+				int32 FullGroup = 0;
+				for (const FPairing& Pair : Pairings)
+				{
+					const int32 Companion = Pair.Main == Rule.Type ? RuleFor(Pair.Companion) : INDEX_NONE;
+					if (Companion == INDEX_NONE) continue;
+					const int32 Count = bFullGroups ? Pair.Count : 1;
+					Companions.Add({RoomOrder[Companion], Count});
+					FullGroup += Count;
+				}
+				// Keep the first place where the whole group fits, or else the place that fits most of it.
+				const int32 MainIndex = L.Furniture.Num();
+				TArray<FHouseFurniturePlacement> BestGroup;
 				for (const FHouseFurniturePlacement& Item : Candidates)
 				{
-					if (!Fits(S, L, Item)) continue;
-					L.Furniture.Add(Item);
-					TArray<TArray<FVector2D>> Paths;
-					if (FindWalkPaths(S, L, RoomIndex, Paths)) { bPlaced = true; break; }
-					L.Furniture.Pop();
+					auto TryAdd = [&](const FHouseFurniturePlacement& Piece)
+					{
+						if (!Fits(S, L, Piece)) return false;
+						L.Furniture.Add(Piece);
+						TArray<TArray<FVector2D>> Paths;
+						if (FindWalkPaths(S, L, RoomIndex, Paths)) return true;
+						L.Furniture.Pop();
+						return false;
+					};
+					if (!TryAdd(Item)) continue;
+					for (const FCompanion& Companion : Companions)
+					{
+						int32 Placed = 0;
+						for (const FHouseFurniturePlacement& Spot : CompanionSpots(S, Item, MainIndex, Companion.RuleIndex, ArrangementRandom))
+							if (Placed < Companion.Count && TryAdd(Spot)) ++Placed;
+					}
+					const int32 Size = L.Furniture.Num() - MainIndex;
+					if (Size > BestGroup.Num())
+					{
+						BestGroup.Reset();
+						for (int32 I = MainIndex; I < L.Furniture.Num(); ++I) BestGroup.Add(L.Furniture[I]);
+					}
+					L.Furniture.SetNum(MainIndex);
+					if (Size == FullGroup + 1) break;
 				}
-				if (!bPlaced) ++L.SkippedFurnitureCount;
+				L.Furniture.Append(BestGroup);
+				if (BestGroup.IsEmpty()) ++L.SkippedFurnitureCount;
 			}
 		};
 		const int32 SkippedBefore = L.SkippedFurnitureCount;
@@ -264,14 +428,15 @@ bool FHouseFurnishing::Generate(const FHouseGenerationSettings& S, FHouseLayout&
 				FRandomStream Retry(static_cast<int32>(static_cast<uint32>(S.Seed) ^
 					(0x9e3779b9u * (RoomIndex + 1)) ^ (0x85ebca6bu * Attempt) ^
 					(0xc2b2ae35u * static_cast<uint32>(L.Rooms[RoomIndex].Purpose))));
-				TryArrangement(Attempt == 0 ? Random : Retry);
+				// When the full groups push other pieces out, settle for one bedside table.
+				TryArrangement(Attempt == 0 ? Random : Retry, Attempt == 0, Attempt >= 2);
 				++L.FurnitureArrangementsTried;
 				const auto& CurrentRoom = L.Rooms[RoomIndex];
 				auto HasType = [&](EHouseFurnitureType Type)
 				{ return L.Furniture.ContainsByPredicate([&](const FHouseFurniturePlacement& F) { return F.RoomIndex == RoomIndex && F.Type == Type; }); };
 				int32 Missing = 0;
 				for (uint8 Type = 0; Type < static_cast<uint8>(EHouseFurnitureType::Count); ++Type)
-					if (FHouseRoomRules::RequiresFurniture(S, CurrentRoom, static_cast<EHouseFurnitureType>(Type)) && !HasType(static_cast<EHouseFurnitureType>(Type))) ++Missing;
+					if (MustHave(RoomIndex, static_cast<EHouseFurnitureType>(Type)) && !HasType(static_cast<EHouseFurnitureType>(Type))) ++Missing;
 				const bool bNeedsBed = S.Navigation.Pattern != EHouseLayoutPattern::LegacyRandom &&
 					CurrentRoom.RoomType == EHouseRoomType::Bedroom && !CurrentRoom.bUnfurnished &&
 					CurrentRoom.Purpose != EHouseRoomPurpose::Office && CurrentRoom.Purpose != EHouseRoomPurpose::Storage;
@@ -298,6 +463,11 @@ bool FHouseFurnishing::Generate(const FHouseGenerationSettings& S, FHouseLayout&
 		FurnishRoom();
 		// Validate before an optional bedroom becomes an office: fallback must not evade a requirement.
 		if (!FHouseRoomRules::ValidateFurniture(S, L, RoomIndex, OutError)) return false;
+		if (NeedsToilet(RoomIndex) && !L.Furniture.ContainsByPredicate([&](const FHouseFurniturePlacement& I) { return I.RoomIndex == RoomIndex && I.Type == EHouseFurnitureType::Toilet; }))
+		{
+			OutError = FString::Printf(TEXT("Bathroom %d cannot fit a toilet with safe access. Increase its room dimensions or reduce toilet size/clearance."), RoomIndex);
+			return false;
+		}
 		FHouseRoom& R = L.Rooms[RoomIndex];
 		const bool bBedroom = R.RoomType == EHouseRoomType::Bedroom && R.Purpose != EHouseRoomPurpose::Office && R.Purpose != EHouseRoomPurpose::Storage;
 		if (S.Navigation.Pattern == EHouseLayoutPattern::LegacyRandom || !bBedroom || R.bUnfurnished || L.Furniture.ContainsByPredicate([&](const FHouseFurniturePlacement& I) { return I.RoomIndex == RoomIndex && IsBed(I.Type); })) continue;
@@ -342,7 +512,7 @@ bool FHouseFurnishing::Validate(const FHouseGenerationSettings& S, const FHouseL
 	{
 		const FHouseFurniturePlacement& Item = L.Furniture[Index];
 		if (!S.bGenerateFurniture || !L.Rooms.IsValidIndex(Item.RoomIndex) || !S.FurnitureRules.IsValidIndex(Item.RuleIndex) ||
-			Item.QuarterTurns < 0 || Item.QuarterTurns > 3 || Item.Center.ContainsNaN())
+			Item.QuarterTurns < 0 || Item.QuarterTurns > 3 || Item.AccessTurns < INDEX_NONE || Item.AccessTurns > 3 || Item.Center.ContainsNaN())
 		{
 			OutError = TEXT("Invalid furniture placement data.");
 			return false;
@@ -351,6 +521,17 @@ bool FHouseFurnishing::Validate(const FHouseGenerationSettings& S, const FHouseL
 		if (Item.Type != Rule.Type || !FHouseRoomRules::WantsFurniture(S, L.Rooms[Item.RoomIndex], Item.RoomIndex, Item.RuleIndex))
 		{
 			OutError = TEXT("Furniture does not match the room type/rule.");
+			return false;
+		}
+		if (Item.GroupAnchor == INDEX_NONE) continue;
+		// Only real pairs may share space, so a bad link cannot hide an overlap.
+		bool bPaired = false;
+		if (Item.GroupAnchor >= 0 && Item.GroupAnchor < Index && L.Furniture[Item.GroupAnchor].RoomIndex == Item.RoomIndex)
+			for (const FPairing& Pair : Pairings)
+				bPaired |= Pair.Companion == Item.Type && Pair.Main == L.Furniture[Item.GroupAnchor].Type;
+		if (!bPaired)
+		{
+			OutError = TEXT("Furniture is grouped with a piece it does not belong to.");
 			return false;
 		}
 	}

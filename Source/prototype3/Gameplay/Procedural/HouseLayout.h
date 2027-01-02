@@ -539,6 +539,14 @@ struct PROTOTYPE3_API FHouseFurniturePlacement
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
 	int32 QuarterTurns = 0;
+
+	/** Index in Layout.Furniture of the main piece this one belongs to, such as the desk of a chair. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
+	int32 GroupAnchor = INDEX_NONE;
+
+	/** Side a person reaches the piece from, when that is not its front. A chair at a desk is reached from behind or beside. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House")
+	int32 AccessTurns = INDEX_NONE;
 };
 
 USTRUCT(BlueprintType)

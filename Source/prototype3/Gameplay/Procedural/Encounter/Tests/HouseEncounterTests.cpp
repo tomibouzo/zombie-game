@@ -663,11 +663,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHouseEncounterNaturalRecoveryTest, "Prototype.
 bool FHouseEncounterNaturalRecoveryTest::RunTest(const FString&)
 {
  EncounterTests::FWorld Fixture;
- auto* Encounter=Fixture.Create(2235);
+ auto* Encounter=Fixture.Create(2268);
  Encounter->HouseSettings.bUseGenerationRanges=true;
  if(!TestTrue(TEXT("Known awkward layout prepares"),Encounter->Prepare(Fixture.Player))) return false;
  if(!TestTrue(TEXT("Alternative arrangement fits exact population"),Fixture.Activate(Encounter))) { AddError(Encounter->LastError); return false; }
- AddInfo(FString::Printf(TEXT("Seed 2235 accepted after %d layouts."),Encounter->LayoutAttempts));
+ AddInfo(FString::Printf(TEXT("Seed 2268 accepted after %d layouts."),Encounter->LayoutAttempts));
  TestTrue(TEXT("A different room arrangement was needed"),Encounter->LayoutAttempts>1);
  TestEqual(TEXT("Population unchanged"),Encounter->Items.Num(),6);
  TestEqual(TEXT("Footprint unchanged"),Encounter->House->GeneratedSettings.WidthCells,12);

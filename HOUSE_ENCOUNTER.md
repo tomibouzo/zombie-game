@@ -348,9 +348,10 @@ checks passed: `Prototype.House`, `Prototype.Encounter`,
 `Prototype.Inventory.PauseMenu`, `Prototype.Inventory.InputPreferences`.
 The real Details properties inherit fixed dimensions/counts on first enable on
 both actor types and retain authored ranges across subsequent toggles.
-Seed 2235 at 12 x 10 cells, 4 rooms and 3 zombies/6 items succeeds on its second
-house arrangement. This does not establish that the previously requested 15/23
-population fits that footprint.
+Seed 2235 at 12 x 10 cells, 4 rooms and 3 zombies/6 items succeeded on its second
+house arrangement. Since furniture is placed in groups, its first arrangement works,
+and the `AlternativeLayoutPlacement` test uses seed 2268 instead. This does not
+establish that the previously requested 15/23 population fits that footprint.
 
 Blocked-world tests exhaust four distinct layouts, preserve dimensions and player
 position, remove failed actors, and reproduce successful manual retries while

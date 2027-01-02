@@ -33,13 +33,19 @@ FBox2D FHouseSpatial::FurnitureBody(const FHouseGenerationSettings& S, const FHo
 	return FBox2D(Item.Center - Half, Item.Center + Half);
 }
 
+int32 FHouseSpatial::AccessTurns(const FHouseFurniturePlacement& Item)
+{
+	return Item.AccessTurns == INDEX_NONE ? Item.QuarterTurns : Item.AccessTurns;
+}
+
 FBox2D FHouseSpatial::FurnitureAccess(const FHouseGenerationSettings& S, const FHouseFurniturePlacement& Item)
 {
 	const FBox2D Body = FurnitureBody(S, Item);
-	const FVector2D Front = FurnitureFacing(Item.QuarterTurns);
+	const int32 Turns = AccessTurns(Item);
+	const FVector2D Front = FurnitureFacing(Turns);
 	const FVector2D Face = Item.Center + Front * Body.GetExtent();
 	const double Depth = S.FurnitureRules[Item.RuleIndex].FrontClearance;
-	const FVector2D Size = Item.QuarterTurns % 2 ? FVector2D(Depth, Body.GetSize().Y) : FVector2D(Body.GetSize().X, Depth);
+	const FVector2D Size = Turns % 2 ? FVector2D(Depth, Body.GetSize().Y) : FVector2D(Body.GetSize().X, Depth);
 	const FVector2D Center = Face + Front * (Depth * 0.5);
 	return FBox2D(Center - Size * 0.5, Center + Size * 0.5);
 }

@@ -278,6 +278,30 @@ for an empty blockout. `Layout > Furniture` records placements and `Skipped Furn
 reports pieces that could not safely fit. Placement is best-effort; it never forces an item into a
 blocked doorway. Narrow or window-heavy rooms may omit some furniture.
 
+Pieces that belong together are placed as one group around a main piece:
+
+| Main piece | Companion | Place |
+| --- | --- | --- |
+| Bed | Up to two bedside tables | Beside the bed, same wall |
+| Single bed | One bedside table | Beside the bed, same wall |
+| Desk | Chair | In front, facing the desk |
+| Sofa | Coffee table | In front, 45 cm away |
+| Kitchen counter | Fridge | Beside the counter, same wall |
+| Toilet | Sink | Beside the toilet, same wall |
+
+The main piece takes the first position where its whole group fits, otherwise the position that fits
+most of it. Pieces of a group may use each other's front access area, but their bodies never overlap
+and every walking route is still checked. A chair, coffee table or bedside table that cannot join its
+main piece is skipped; a fridge or sink may stand elsewhere in the room. Group pairs are in code
+(`Pairings` in `HouseFurnishing.cpp`), so saved presets and furniture rules need no change. Each
+companion still needs its own rule that allows the room: children's rooms have no chair rule by default.
+
+In planned layouts a bathroom always gets a toilet if the furniture rules offer one for it. A
+bathroom that cannot fit it fails that attempt, and generation tries the next seed.
+
+Loot and zombie placement, lamps and the walkability checks use each piece's final body and access
+area (`FHouseSpatial`), so they follow the groups automatically.
+
 `Walkway Width` (default 90 cm) is used to test routes between all door anchors and furniture
 fronts. The solver expands obstacles by half this width and searches a coordinate-compressed
 visibility grid. It also rejects furniture overlap, blocked front access, furniture above the
@@ -331,6 +355,8 @@ For headless execution, pass:
   valid route edges, privacy, repeatability and independence from decoration/legacy extra doors.
 - `NavigationConstraints`: impossible footprints/depths, 20 custom dead-end-budget cases,
   forbidden private-room through traffic and unplanned shortcuts.
+- `FurnitureGroups`: 60 preset buildings; toilets in every bathroom, groups close together and facing
+  the right way, and rejection of invalid group links.
 - `HouseholdProfiles`: 150 seeded profile/pattern/difficulty cases, deterministic furniture, bedroom/office
   requirements, category eligibility, vacant houses, room overrides, and infeasible profiles.
 - `SizingAndHallways`: 120 seeded compact plans across difficulties, physical bedroom/bathroom
