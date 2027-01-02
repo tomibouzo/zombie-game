@@ -1,8 +1,6 @@
 #include "Gameplay/Procedural/HouseNavigation.h"
 
 #include "Algo/Reverse.h"
-#include "Gameplay/Procedural/HouseResidentialPlan.h"
-#include "Gameplay/Procedural/HouseOfficePlan.h"
 #include "Gameplay/Procedural/HouseHousehold.h"
 #include "Math/RandomStream.h"
 
@@ -78,14 +76,6 @@ bool FHouseNavigation::ValidateSettings(const FHouseGenerationSettings& S, FStri
 	return true;
 }
 
-bool FHouseNavigation::BuildPlan(const FHouseGenerationSettings& S, FHouseLayout& L,
-	TArray<FIntPoint>& Connections, FString& OutError)
-{
-	if (!ValidateSettings(S, OutError)) return false;
-	if (S.Navigation.Pattern == EHouseLayoutPattern::ConnectedOffice) return FHouseOfficePlan::Build(S,L,Connections,OutError);
-	return FHouseResidentialPlan::Build(S, L, Connections, OutError);
-}
-
 FHouseNavigationReport FHouseNavigation::Measure(const FHouseLayout& L)
 {
 	FHouseNavigationReport R;
@@ -139,8 +129,6 @@ bool FHouseNavigation::IsResidentialConnectionAllowed(EHouseRoomType A, EHouseRo
 
 bool FHouseNavigation::ValidatePlan(const FHouseGenerationSettings& S, const FHouseLayout& L, FString& OutError)
 {
-	if (S.Navigation.Pattern == EHouseLayoutPattern::ConnectedOffice) return FHouseOfficePlan::Validate(L,OutError);
-	if (S.Navigation.Pattern == EHouseLayoutPattern::LegacyRandom) return true;
 	const FHouseNavigationReport R = Measure(L);
 	const TArray<TArray<int32>> Graph = DoorGraph(L);
 	if (R.EntranceRoom == INDEX_NONE || R.RoomDoorDepths.Contains(INDEX_NONE) || R.MaxDoorDepth != TargetDepth(S.Navigation) ||
