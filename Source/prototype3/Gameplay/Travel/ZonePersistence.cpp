@@ -41,6 +41,7 @@ UZoneSave* UZoneTravelComponent::Capture()
 	Use->CloseBackpack();
 	auto* Data = NewObject<UZoneSave>();
 	Data->Version = 1;
+	Data->bMagazines = true;
 	Data->Entries = Inventory->GetEntries();
 	Data->Pockets = Inventory->GetPockets();
 	Data->Backpack = Use->Backpack;
@@ -106,12 +107,26 @@ bool UZoneTravelComponent::Restore(const UZoneSave& Data)
 	if (!PocketIds.IsEmpty()) return false;
 	TSet<FGuid> Ids;
 	Ids.Add(Data.Backpack.InstanceId);
-	for (const auto& Entry : Data.Entries)
+	// Work on copies: a failed load must leave the saved data as it was.
+	auto Entries = Data.Entries;
+	auto Drops = Data.Drops;
+	for (auto& Entry : Entries) Entry.Item.UpdateFromOlderSave(Data.bMagazines);
+	for (auto& Drop : Drops) Drop.Item.UpdateFromOlderSave(Data.bMagazines);
+	// A magazine inside a gun is the same owned thing it was outside.
+	auto AddMagazine = [&Ids](const FItemInstance& Item)
+	{
+		if (!Item.Magazine) return true;
+		bool bKnown = false;
+		if (Item.MagazineId.IsValid()) Ids.Add(Item.MagazineId, &bKnown);
+		return Item.MagazineId.IsValid() && !bKnown;
+	};
+	for (const auto& Entry : Entries)
 	{
 		if (Ids.Contains(Entry.Item.InstanceId) ||
 			Candidate->AddItem(Entry.Item, Entry.ProfileId, Entry.PocketId, Entry.Position, Entry.AngleDegrees) != EInventoryResult::Success)
 			return false;
 		Ids.Add(Entry.Item.InstanceId);
+		if (!AddMagazine(Entry.Item)) return false;
 	}
 	if (Data.Held.IsValid())
 	{
@@ -120,12 +135,13 @@ bool UZoneTravelComponent::Restore(const UZoneSave& Data)
 			|| Data.Pieces.ContainsByPredicate([&Held](const auto& Piece) { return Piece.ChestPocket == Held.PocketId; })
 			|| !Candidate->ReserveItem(Data.Held)) return false;
 	}
-	for (const auto& Drop : Data.Drops)
+	for (const auto& Drop : Drops)
 	{
 		FInventoryItemProfile Profile;
 		if (!Drop.Item.IsValid() || Ids.Contains(Drop.Item.InstanceId) || !Inventory->GetProfile(Drop.Profile, Profile)
 			|| Profile.Definition != Drop.Item.Definition || !InBase(Drop.Transform.GetLocation())) return false;
 		Ids.Add(Drop.Item.InstanceId);
+		if (!AddMagazine(Drop.Item)) return false;
 	}
 	// Undo in reverse support order if any actor cannot be reconstructed.
 	TArray<ADroppedItem*> Spawned;
@@ -164,7 +180,7 @@ bool UZoneTravelComponent::Restore(const UZoneSave& Data)
 		if (!PlacedPiece || (!Record.ChestPocket.IsNone() && !PlacedPiece->IsA<AShelterChestPiece>()))
 			return RollBack();
 	}
-	for (const auto& Drop : Data.Drops)
+	for (const auto& Drop : Drops)
 	{
 		auto* Actor = ADroppedItem::RestoreWorldItem(GetWorld(), Drop.Item, Drop.Profile, Drop.Transform);
 		if (!Actor) return RollBack();

@@ -111,7 +111,15 @@ private:
 	FString Status = TEXT("Grab an item to move it. Green fits; red cannot be placed.");
 	static FVector2D PocketOrigin() { return FVector2D(40, 150); }
 	bool Active() const { return bDragging || bAdding; }
-	bool HitItem(FVector2D Point, FInventoryEntry& Entry) const;
+	bool HitItem(FVector2D Point, FInventoryEntry& Entry, FGuid Ignored = FGuid()) const;
+	/** The sack under the cursor that can take the dragged rounds, or an invalid id. */
+	FGuid MergeTarget() const;
+	/** The small menu opened by right-clicking a magazine, an ammunition box or a loaded gun. Its one button names what it does. */
+	FGuid MenuItem;
+	FVector2D MenuPosition = FVector2D::ZeroVector;
+	static FVector2D MenuSize() { return FVector2D(170, 34); }
+	FKey MenuKey() const;
+	void OpenMenu();
 	EInventoryResult Preview(FName& PocketId, FVector2D& Center) const;
 	FReply Press(FKey Key);
 	FReply Release(FKey Key);

@@ -95,7 +95,7 @@ the definition, not copy its name, mass, category, or action data into each entr
 `FItemInstance` is one owned item. Create it with `FItemInstance::Create`, which
 generates its `InstanceId` and rejects invalid definitions or quantities. A full
 move can preserve that ID by moving the struct. Its `Quantity` must remain between
-one and the definition's `MaxStackSize`; all current definitions use a maximum of
+one and the definition's `MaxStackSize`. Only loose rounds stack, as one sack; every other item has a maximum of
 one. Pocket location and rotation belong to the inventory, not this struct.
 
 `MassKg` is the mass of one unit. The bandage currently uses 0.05 kg (50 g), a
@@ -141,6 +141,17 @@ still have no gameplay effect. Beans and water use `UHealingItemActionData`, lik
 `Scripts/UpdateUsableItems.py` set them up. Shared
 definitions have no assigned icons or world meshes; temporary world-drop shapes
 are generated separately.
+
+### Guns and ammunition (2027-01-01)
+
+`UItemDefinition::Ammo` says what an item has to do with ammunition: rounds, box, magazine or gun. Each refers to the
+exact items it works with, so a category or trait never decides compatibility. `UItemDefinition::Gun` holds how a gun shoots.
+A gun without magazines is loaded by hand. `FItemInstance` owns the state: `Quantity` is the number of rounds in a sack,
+`LoadedRounds` those in a magazine or gun, and `Magazine` with `MagazineId` the magazine inside a gun, which keeps its identity.
+Moves of rounds live in `UInventoryComponent` and change both sides at once. `Scripts/CreateAmmoItems.py` created the assets
+and keeps existing ones. To add a magazine for a gun, create its item and add it to the gun's list. New items also need
+a shape in `InventoryDemo::AmmoProfiles`, a model in `DroppedItem.cpp` and, for a gun, a line in `GunLooks` in
+`PlayerWeaponComponent.cpp` and arm clips. Rules and numbers for players are in the root INVENTORY_GUIDE.md.
 
 ### Action data implemented now
 
@@ -197,8 +208,8 @@ when those values change.
 
 ## Temporary world drops (2026-10-01)
 
-`World/DroppedItem` provides named, primitive 3D stand-ins for the nine saved item
-types. Pistol and flashlight parts are rotated to lie on their sides. These are provisional centimetre dimensions, separate from inventory shape
+`World/DroppedItem` provides named, primitive 3D stand-ins for every saved item
+type. Pistol and flashlight parts are rotated to lie on their sides. These are provisional centimetre dimensions, separate from inventory shape
 profiles and final art. The inventory's three geometry fixtures have no world form.
 The mapped Drop control (default F) transfers the selected inventory item (also while held) to a
 physics actor at the player's feet, preserving its instance, quantity and profile

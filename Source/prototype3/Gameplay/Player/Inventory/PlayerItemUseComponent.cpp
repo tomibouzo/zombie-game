@@ -2,6 +2,7 @@
 #include "Gameplay/Player/Inventory/InventoryComponent.h"
 #include "Gameplay/Player/Inventory/ItemUseSettings.h"
 #include "Gameplay/Player/Inventory/InventoryTestSpikes.h"
+#include "Gameplay/Player/Inventory/InventoryTestPile.h"
 #include "Gameplay/Player/Vitals/PlayerVitalsComponent.h"
 #include "Gameplay/Combat/Melee/PlayerMeleeComponent.h"
 #include "Gameplay/Combat/Weapons/PlayerWeaponComponent.h"
@@ -79,6 +80,24 @@ void UPlayerItemUseComponent::BeginPlay()
 		if (Inventory->FindSpace(Entry.Item.InstanceId, Destination, Position)) Inventory->MoveItem(Entry.Item.InstanceId, Destination, Position, Entry.AngleDegrees);
 		else UE_LOG(LogTemp, Error, TEXT("Sample %s could not fit in the player inventory."), *Id.ToString());
 	}
+	for (const FInventoryItemProfile& Profile : InventoryDemo::AmmoProfiles())
+	{
+		Inventory->RegisterProfile(Profile);
+		// Enough to try loading a magazine: an empty spare in a pocket and one box in the bag.
+		const FName Id = Profile.Definition->ItemId;
+		const FName Destination = Id == TEXT("PistolMagazine") ? QuickPocketId(1) : Id == TEXT("AmmoBox9mm") ? Bag.Id : NAME_None;
+		if (Destination.IsNone()) continue;
+		const FItemInstance Item = FItemInstance::Create(Profile.Definition);
+		FVector2D Position;
+		if (Inventory->AddItem(Item, Profile.Id, Staging.Id, Staging.Size * .5, 0) == EInventoryResult::Success
+			&& Inventory->FindSpace(Item.InstanceId, Destination, Position)) Inventory->MoveItem(Item.InstanceId, Destination, Position, 0);
+		else UE_LOG(LogTemp, Error, TEXT("Starting %s could not fit in the player inventory."), *Id.ToString());
+	}
+	if (AInventoryTestPile::StartsWithGuns())
+	{
+		const bool bAllFit = AInventoryTestPile::GiveGuns(*Inventory, Bag.Id, { QuickPocketId(0), QuickPocketId(1), QuickPocketId(2) });
+		UE_LOG(LogTemp, Display, TEXT("Testing start with guns: %s, %d items."), bAllFit ? TEXT("everything fit") : TEXT("something did not fit"), Inventory->GetEntries().Num());
+	}
 	if (auto* Camera = GetOwner()->FindComponentByClass<UCameraComponent>())
 	{
 		HeldLight = NewObject<USpotLightComponent>(GetOwner(), TEXT("HeldItemLight"));
@@ -139,6 +158,111 @@ void UPlayerItemUseComponent::ClearHeld()
 	if (Inventory) Inventory->ReleaseItem(HeldId);
 	HeldId.Invalidate();
 	UpdateVisual();
+}
+
+EItemMenuAction UPlayerItemUseComponent::GetMenuAction(const FItemInstance& Item)
+{
+	if (!Item.Definition) return EItemMenuAction::None;
+	return Item.Definition->Ammo.Role == EAmmoRole::Magazine ? EItemMenuAction::ReloadMagazine
+		: Item.Definition->Ammo.Role == EAmmoRole::Box ? EItemMenuAction::OpenBox
+		: Item.Definition->IsGun() && Item.Magazine ? EItemMenuAction::RemoveMagazine : EItemMenuAction::None;
+}
+
+FString UPlayerItemUseComponent::GetMenuLabel(EItemMenuAction Action)
+{
+	return Action == EItemMenuAction::ReloadMagazine ? TEXT("Reload") : Action == EItemMenuAction::OpenBox ? TEXT("Open")
+		: Action == EItemMenuAction::RemoveMagazine ? TEXT("Remove magazine") : FString();
+}
+
+bool UPlayerItemUseComponent::IsWithinReach(const FInventoryEntry& Entry) const
+{
+	return CanAccess(Entry.PocketId) && (!Inventory->IsReserved(Entry.Item.InstanceId) || Entry.Item.InstanceId == HeldId);
+}
+
+bool UPlayerItemUseComponent::RunMenuAction(FGuid Id)
+{
+	FInventoryEntry Entry;
+	if (!Inventory || !Vitals || !Vitals->IsAlive() || bArranging || bOpening || !Inventory->GetItem(Id, Entry) || !IsWithinReach(Entry)) return false;
+	switch (GetMenuAction(Entry.Item))
+	{
+	case EItemMenuAction::ReloadMagazine: return FillMagazine(Id);
+	case EItemMenuAction::OpenBox: return OpenAmmoBox(Id);
+	case EItemMenuAction::RemoveMagazine: return RemoveMagazine(Id);
+	default: return false;
+	}
+}
+
+bool UPlayerItemUseComponent::FillMagazine(FGuid Id)
+{
+	FInventoryEntry Entry;
+	if (!Inventory || !Inventory->GetItem(Id, Entry) || !IsWithinReach(Entry) || Entry.Item.Definition->Ammo.Role != EAmmoRole::Magazine) return false;
+	if (Entry.Item.GetRoom() == 0) { Status = TEXT("This magazine is already full."); return false; }
+	const UItemDefinition* Rounds = Entry.Item.GetRoundType();
+	TArray<FInventoryEntry> Sacks;
+	for (const FInventoryEntry& Sack : Inventory->GetEntries())
+		if (Sack.Item.Definition == Rounds && IsWithinReach(Sack)) Sacks.Add(Sack);
+	// The smallest sacks first, so they free their space.
+	Sacks.Sort([](const FInventoryEntry& A, const FInventoryEntry& B) { return A.Item.Quantity < B.Item.Quantity; });
+	int32 Loaded = 0;
+	for (const FInventoryEntry& Sack : Sacks) Loaded += Inventory->MoveRounds(Sack.Item.InstanceId, Id);
+	if (Loaded == 0)
+	{
+		Status = FString::Printf(TEXT("No loose %s within reach. Open a box or pick some up first."), *Rounds->DisplayName.ToString());
+		return false;
+	}
+	Inventory->GetItem(Id, Entry);
+	Status = FString::Printf(TEXT("%d loaded. %s"), Loaded, *Entry.Item.GetLabel());
+	// The sack in the hands may have been emptied.
+	if (HeldId.IsValid() && !Inventory->GetItem(HeldId, Entry)) ClearHeld();
+	return true;
+}
+
+bool UPlayerItemUseComponent::OpenAmmoBox(FGuid Id)
+{
+	FInventoryEntry Entry;
+	if (!Inventory || !Inventory->GetItem(Id, Entry) || !IsWithinReach(Entry) || Entry.Item.Definition->Ammo.Role != EAmmoRole::Box) return false;
+	const FString Rounds = FString::Printf(TEXT("%s x%d"), *Entry.Item.GetRoundType()->DisplayName.ToString(), Entry.Item.GetRounds());
+	if (Inventory->OpenBox(Id) != EInventoryResult::Success) { Status = TEXT("The box could not be opened here."); return false; }
+	Status = TEXT("Box opened: ") + Rounds;
+	if (HeldId.IsValid() && !Inventory->GetItem(HeldId, Entry)) ClearHeld();
+	UpdateVisual();
+	return true;
+}
+
+bool UPlayerItemUseComponent::RemoveMagazine(FGuid Id)
+{
+	FInventoryEntry Entry;
+	if (!Inventory || !Inventory->GetItem(Id, Entry) || !IsWithinReach(Entry) || !Entry.Item.Magazine) return false;
+	// An unfinished reload must not put rounds into a magazine that is no longer there.
+	if (auto* Weapon = GetOwner()->FindComponentByClass<UPlayerWeaponComponent>(); Weapon && Id == HeldId) Weapon->CancelActions();
+	const FString Name = Entry.Item.Magazine->DisplayName.ToString();
+	TArray<FName> Places;
+	for (int32 Index = 0; Index < QuickPocketCount; ++Index) Places.Add(QuickPocketId(Index));
+	if (Entry.PocketId != HandsPocketId()) Places.AddUnique(Entry.PocketId);
+	for (const FName Place : Places)
+		if (CanAccess(Place) && Inventory->EjectMagazine(Id, Place) == EInventoryResult::Success)
+		{
+			Status = Name + (IsQuickPocket(Place) ? TEXT(" moved to a pocket.") : TEXT(" placed next to the gun."));
+			UpdateVisual();
+			return true;
+		}
+	Status = TEXT("No room for the magazine.");
+	return false;
+}
+
+FGuid UPlayerItemUseComponent::FindPocketAmmo(const FItemInstance& Gun) const
+{
+	FGuid Best;
+	int32 Most = 0;
+	if (!Inventory || !Gun.Definition || !Gun.Definition->IsGun()) return Best;
+	const bool bByHand = Gun.Definition->IsLoadedByHand();
+	for (const FInventoryEntry& Entry : Inventory->GetEntries())
+	{
+		if (!IsQuickPocket(Entry.PocketId) || Inventory->IsReserved(Entry.Item.InstanceId)) continue;
+		if (bByHand ? Entry.Item.Definition != Gun.Definition->Ammo.Rounds : !Gun.Definition->Ammo.Magazines.Contains(Entry.Item.Definition)) continue;
+		if (Entry.Item.GetRounds() > Most) { Most = Entry.Item.GetRounds(); Best = Entry.Item.InstanceId; }
+	}
+	return Best;
 }
 
 bool UPlayerItemUseComponent::DropHeld()
@@ -220,6 +344,19 @@ bool UPlayerItemUseComponent::PickUpToHands(ADroppedItem* Floor, bool bRequireLo
 	auto* Pawn = Cast<APawn>(GetOwner());
 	if (!Inventory || !Vitals || !Vitals->IsAlive() || bOpening || bArranging || !Floor || !Floor->CanInteract(Pawn)
 		|| (bRequireLook && GetLookedAtFloorItem() != Floor)) return false;
+	// Loose rounds join a sack the player already carries in a pocket or in the hands. Only the rest needs hands.
+	if (bRequireLook && Floor->GetItem().Definition->Ammo.Role == EAmmoRole::Rounds)
+	{
+		const FString Name = Floor->GetItem().Definition->DisplayName.ToString();
+		const int32 Before = Floor->GetItem().Quantity;
+		int32 Taken = 0;
+		for (const FInventoryEntry& Entry : Inventory->GetEntries())
+			if (Taken < Before && Entry.Item.Definition == Floor->GetItem().Definition && Entry.Item.GetRoom() > 0
+				&& (Entry.Item.InstanceId == HeldId || (IsQuickPocket(Entry.PocketId) && !Inventory->IsReserved(Entry.Item.InstanceId))))
+				Taken += Floor->GiveRounds(Inventory, Entry.Item.InstanceId);
+		if (Taken > 0) { Status = FString::Printf(TEXT("%s +%d"), *Name, Taken); ShowNotice(Status); }
+		if (Taken == Before) return true;
+	}
 	if (!CanReplaceWithFloorItem())
 	{
 		PickupBlockedUntil = GetWorld()->GetTimeSeconds() + 2.f;
@@ -317,7 +454,7 @@ bool UPlayerItemUseComponent::HandleWeaponAction(const UItemActionData* Contract
 	auto* Weapon = GetOwner()->FindComponentByClass<UPlayerWeaponComponent>();
 	if (!Intent || !Weapon) return false;
 	auto Is = [Intent](const TCHAR* Tag) { return Intent->ActionTag == FGameplayTag::RequestGameplayTag(Tag, false); };
-	if (Is(TEXT("Item.Action.Fire"))) { Weapon->TryFire(); return true; }
+	if (Is(TEXT("Item.Action.Fire"))) { Weapon->SetTrigger(true); return true; }
 	if (Is(TEXT("Item.Action.Aim"))) { Weapon->SetAiming(true); return true; }
 	auto* Melee = GetOwner()->FindComponentByClass<UPlayerMeleeComponent>();
 	if (!Melee || !Is(TEXT("Item.Action.MeleeAttack"))) return false;
@@ -328,8 +465,12 @@ bool UPlayerItemUseComponent::HandleWeaponAction(const UItemActionData* Contract
 
 void UPlayerItemUseComponent::ReleaseItemAction(bool bSecondary)
 {
-	// Aiming is the only held weapon action here; the character stops melee on release.
-	if (auto* Weapon = bSecondary ? GetOwner()->FindComponentByClass<UPlayerWeaponComponent>() : nullptr) Weapon->SetAiming(false);
+	// Aiming and the trigger are the held weapon actions here; the character stops melee on release.
+	if (auto* Weapon = GetOwner()->FindComponentByClass<UPlayerWeaponComponent>())
+	{
+		if (bSecondary) Weapon->SetAiming(false);
+		else Weapon->SetTrigger(false);
+	}
 	if (bUsing && !bUsingFromQuickKey && bActiveSecondary == bSecondary) CancelUse();
 }
 
@@ -508,6 +649,18 @@ bool UPlayerItemUseComponent::ValidateArrangement(const FInventoryArrangement& R
 {
 	if (!Inventory || !Vitals || !Vitals->IsAlive()) return false;
 	auto* Player = Cast<APawn>(GetOwner());
+	if (Request.Kind == EInventoryArrangement::Merge)
+	{
+		FInventoryEntry Target;
+		if (Request.ItemId == Request.TargetId || !Inventory->GetItem(Request.TargetId, Target) || !IsWithinReach(Target)) return false;
+		if (auto* Floor = Request.FloorItem.Get())
+		{
+			if (!Floor->CanInteract(Player) || Floor->GetItem().InstanceId != Request.ItemId) return false;
+			Source.Item = Floor->GetItem(); Source.ProfileId = Floor->GetInventoryProfileId();
+		}
+		else if (!Inventory->GetItem(Request.ItemId, Source) || !IsWithinReach(Source)) return false;
+		return Source.Item.Definition == Target.Item.Definition && Target.Item.Definition->Ammo.Role == EAmmoRole::Rounds && Target.Item.GetRoom() > 0;
+	}
 	if (Request.Kind == EInventoryArrangement::PickUp || Request.Kind == EInventoryArrangement::FloorDrop || Request.Kind == EInventoryArrangement::TakeFloor)
 	{
 		auto* Floor = Request.FloorItem.Get();
@@ -561,6 +714,11 @@ bool UPlayerItemUseComponent::CommitArrangement(const FInventoryArrangement& Req
 	case EInventoryArrangement::FloorDrop: bSuccess = Request.FloorItem->DropAtFeet(Player, Error); break;
 	case EInventoryArrangement::Take: bSuccess = EquipToHands(Request.ItemId); break;
 	case EInventoryArrangement::Stow: bSuccess = Stow(); break;
+	case EInventoryArrangement::Merge:
+		bSuccess = (Request.FloorItem.IsValid() ? Request.FloorItem->GiveRounds(Inventory, Request.TargetId)
+			: Inventory->MoveRounds(Request.ItemId, Request.TargetId)) > 0;
+		if (FInventoryEntry Entry; HeldId.IsValid() && !Inventory->GetItem(HeldId, Entry)) ClearHeld();
+		break;
 	}
 	Status = bSuccess ? TEXT("Arrangement complete.") : Error.IsEmpty() ? TEXT("Arrangement cancelled. Original item preserved.") : Error;
 	return bSuccess;

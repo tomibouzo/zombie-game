@@ -41,8 +41,8 @@ bool FInventoryTestPileTest::RunTest(const FString&)
 	const auto Original = Inventory->GetEntries();
 	auto* Pile = World->SpawnActor<AInventoryTestPile>();
 	if (!TestTrue(TEXT("Mixed pile spawns on nearby static floor"), Pile->SpawnForPlayer(Player))) return false;
-	TestEqual(TEXT("Enough instances for several scroll pages"), Pile->GetSpawnedItems().Num(), 36);
-	TestEqual(TEXT("All instances start in pickup range"), ADroppedItem::FindNearby(Player).Num(), 36);
+	TestEqual(TEXT("Enough instances for several scroll pages"), Pile->GetSpawnedItems().Num(), 44);
+	TestEqual(TEXT("All instances start in pickup range"), ADroppedItem::FindNearby(Player).Num(), 44);
 	TSet<FGuid> Ids;
 	TSet<FName> Types;
 	for (const auto& Weak : Pile->GetSpawnedItems())
@@ -53,8 +53,8 @@ bool FInventoryTestPileTest::RunTest(const FString&)
 		TestTrue(TEXT("Every world item has a compatible pickup profile"),
 			Inventory->GetProfile(Weak->GetInventoryProfileId(), Profile) && Profile.Definition == Weak->GetItem().Definition);
 	}
-	TestEqual(TEXT("Every floor item has unique ownership"), Ids.Num(), 36);
-	TestEqual(TEXT("All nine existing item types represented"), Types.Num(), 9);
+	TestEqual(TEXT("Every floor item has unique ownership"), Ids.Num(), 44);
+	TestEqual(TEXT("Every item type is represented"), Types.Num(), 23);
 	TestEqual(TEXT("Player loadout count is unchanged"), Inventory->GetEntries().Num(), Original.Num());
 	for (const auto& Entry : Original)
 	{
@@ -63,7 +63,7 @@ bool FInventoryTestPileTest::RunTest(const FString&)
 			&& Current.PocketId == Entry.PocketId && Current.Position == Entry.Position && Current.AngleDegrees == Entry.AngleDegrees);
 	}
 	TestFalse(TEXT("Same pile cannot spawn twice"), Pile->SpawnForPlayer(Player));
-	TestEqual(TEXT("Repeated request creates no extra world items"), ADroppedItem::FindNearby(Player).Num(), 36);
+	TestEqual(TEXT("Repeated request creates no extra world items"), ADroppedItem::FindNearby(Player).Num(), 44);
 	// Exercise the last row of the real mixed pile through the existing floor UI.
 	for (const auto& Entry : Original) if (Entry.PocketId == TEXT("Quick2"))
 	{
@@ -82,7 +82,7 @@ bool FInventoryTestPileTest::RunTest(const FString&)
 	FInventoryEntry PickedUp;
 	TestTrue(TEXT("Last scrolled mixed item transfers into storage"), Inventory->GetItem(LastId, PickedUp));
 	TestEqual(TEXT("Pickup uses the selected quick pocket"), PickedUp.PocketId, FName(TEXT("Quick2")));
-	TestEqual(TEXT("Pickup consumes exactly one floor instance"), ADroppedItem::FindNearby(Player).Num(), 35);
+	TestEqual(TEXT("Pickup consumes exactly one floor instance"), ADroppedItem::FindNearby(Player).Num(), 43);
 	return true;
 }
 #endif

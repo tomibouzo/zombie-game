@@ -313,6 +313,7 @@ void Aprototype3Character::ClearControlIntents()
 	LocomotionIntent.MovementInput = FVector2D::ZeroVector;
 	MeleeComponent->StopAttacking();
 	WeaponComponent->SetAiming(false);
+	WeaponComponent->SetTrigger(false);
 }
 
 void Aprototype3Character::DoEndCrouch()

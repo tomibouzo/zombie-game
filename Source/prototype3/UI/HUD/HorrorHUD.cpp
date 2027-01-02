@@ -100,10 +100,10 @@ void AHorrorHUD::DrawHUD()
 		}
 	}
 	if (!Use || !bGameplayAimVisible) return;
-	if (const auto* Weapon = PlayerCharacter->FindComponentByClass<UPlayerWeaponComponent>(); Weapon && Weapon->GetWeapon() == EHeldWeapon::Pistol)
+	if (const auto* Weapon = PlayerCharacter->FindComponentByClass<UPlayerWeaponComponent>(); Weapon && Weapon->GetWeapon() == EHeldWeapon::Gun)
 	{
 		const int32 Rounds = Weapon->GetLoadedRounds();
-		FString Ammo = FString::Printf(TEXT("%d / %d"), Rounds, Weapon->GetMagazineSize());
+		FString Ammo = Weapon->GetMagazineSize() > 0 ? FString::Printf(TEXT("%d / %d"), Rounds, Weapon->GetMagazineSize()) : TEXT("No magazine");
 		if (Weapon->IsReloading()) Ammo = TEXT("Reloading...");
 		else if (Rounds == 0) Ammo += TEXT("   [") + GetDefault<UInventoryInputSettings>()->KeyLabel(EInventoryControl::Reload) + TEXT("] Reload");
 		float Width, Height;

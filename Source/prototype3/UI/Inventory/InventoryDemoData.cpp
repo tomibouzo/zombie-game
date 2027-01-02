@@ -40,6 +40,39 @@ bool AddSample(UInventoryComponent* Inventory, const TCHAR* ItemId, FVector2D Ce
 }
 }
 
+TArray<FInventoryItemProfile> InventoryDemo::AmmoProfiles()
+{
+	// Every sack has the same silhouette, and every box is larger, so an opened box always leaves room for its sack.
+	const TArray<FInventoryShapePart> Sack = { Rectangle(-7,-20,7,-12),
+		Polygon({ {-10,-12}, {10,-12}, {18,-4}, {18,14}, {10,20}, {-10,20}, {-18,14}, {-18,-4} }) };
+	struct FShape { const TCHAR* Id; TArray<FInventoryShapePart> Parts; };
+	const FShape Shapes[] = {
+		{ TEXT("MP7"), { Rectangle(-75,-33,58,-9), Rectangle(58,-27,75,-17), Rectangle(-22,-9,-2,33), Rectangle(28,-9,40,17) } },
+		{ TEXT("M4"), { Rectangle(60,-24,135,-16), Rectangle(15,-30,60,-10), Rectangle(-50,-32,15,-6), Rectangle(-30,-36,-5,-32),
+			Rectangle(-85,-26,-50,-16), Rectangle(-135,-30,-85,2), Rectangle(-48,-6,-32,22), Polygon({ {-14,-6}, {6,-6}, {12,36}, {-6,36} }) } },
+		{ TEXT("PumpShotgun"), { Rectangle(-30,-24,160,-15), Rectangle(-30,-15,130,-6), Rectangle(20,-6,75,4), Rectangle(-80,-24,-30,2),
+			Polygon({ {-160,-8}, {-80,-20}, {-80,2}, {-160,24} }) } },
+		{ TEXT("PistolMagazine"), { Rectangle(-22,-7,22,7) } },
+		{ TEXT("MP7Magazine"), { Rectangle(-32,-7,32,7) } },
+		{ TEXT("M4Magazine"), { Polygon({ {-32,-12}, {20,-12}, {32,-4}, {32,12}, {-20,12}, {-32,4} }) } },
+		{ TEXT("AmmoBox9mm"), { Rectangle(-22,-20,22,20) } },
+		{ TEXT("AmmoBox46mm"), { Rectangle(-24,-20,24,20) } },
+		{ TEXT("AmmoBox556mm"), { Rectangle(-28,-21,28,21) } },
+		{ TEXT("AmmoBox12Gauge"), { Rectangle(-30,-22,30,22) } },
+		{ TEXT("Ammo9mm"), Sack }, { TEXT("Ammo46mm"), Sack }, { TEXT("Ammo556mm"), Sack }, { TEXT("Ammo12Gauge"), Sack } };
+	TArray<FInventoryItemProfile> Profiles;
+	for (const FShape& Shape : Shapes)
+	{
+		FInventoryItemProfile Profile;
+		Profile.Id = FName(FString(Shape.Id) + TEXT("_TestOnly"));
+		Profile.Definition = LoadObject<UItemDefinition>(nullptr, *FString::Printf(TEXT("/Game/Items/DA_Item_%s.DA_Item_%s"), Shape.Id, Shape.Id));
+		Profile.ShapeParts = Shape.Parts;
+		if (Profile.IsValid()) Profiles.Add(MoveTemp(Profile));
+		else UE_LOG(LogTemp, Error, TEXT("Ammunition item is missing or invalid: %s"), Shape.Id);
+	}
+	return Profiles;
+}
+
 bool InventoryDemo::Populate(UInventoryComponent* Inventory)
 {
 	UItemDefinition* Bandage = LoadObject<UItemDefinition>(nullptr, TEXT("/Game/Items/DA_Item_Bandage.DA_Item_Bandage"));

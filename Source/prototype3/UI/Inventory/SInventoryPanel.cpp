@@ -60,6 +60,7 @@ void SInventoryPanel::CycleQuickPocket()
 {
 	if (bPocketsOnly || !IsInterfaceReady()) return;
 	QuickPocketIndex = (QuickPocketIndex + 1) % UPlayerItemUseComponent::QuickPocketCount;
+	MenuItem.Invalidate();
 	FInventoryEntry Selected;
 	if (!Active() && !bPendingDrag && Inventory.IsValid() && Inventory->GetItem(SelectedId, Selected) && UPlayerItemUseComponent::IsQuickPocket(Selected.PocketId))
 		SelectedId.Invalidate();
@@ -192,7 +193,7 @@ bool SInventoryPanel::IsWorldDrop() const
 	return true;
 }
 
-bool SInventoryPanel::HitItem(FVector2D Point, FInventoryEntry& OutEntry) const
+bool SInventoryPanel::HitItem(FVector2D Point, FInventoryEntry& OutEntry, FGuid Ignored) const
 {
 	if (!Inventory.IsValid() || !IsInterfaceReady()) return false;
 	const auto Pockets = DisplayPockets();
@@ -204,7 +205,7 @@ bool SInventoryPanel::HitItem(FVector2D Point, FInventoryEntry& OutEntry) const
 		for (int32 I = Entries.Num() - 1; I >= 0; --I)
 		{
 			FInventoryItemProfile Profile;
-			if (Entries[I].PocketId == View.Pocket.Id && Inventory->GetProfile(Entries[I].ProfileId, Profile)
+			if (Entries[I].PocketId == View.Pocket.Id && Entries[I].Item.InstanceId != Ignored && Inventory->GetProfile(Entries[I].ProfileId, Profile)
 				&& Profile.Contains(Local, Entries[I].Position, Entries[I].AngleDegrees))
 			{
 				OutEntry = Entries[I];
@@ -213,6 +214,32 @@ bool SInventoryPanel::HitItem(FVector2D Point, FInventoryEntry& OutEntry) const
 		}
 	}
 	return false;
+}
+
+FGuid SInventoryPanel::MergeTarget() const
+{
+	FInventoryEntry Target;
+	if (!bDragging || !ItemUse.IsValid() || !Pending.Item.IsValid() || Pending.Item.Definition->Ammo.Role != EAmmoRole::Rounds
+		|| !SourceAvailable() || !HitItem(Cursor, Target, Pending.Item.InstanceId)) return FGuid();
+	return Target.Item.Definition == Pending.Item.Definition && Target.Item.GetRoom() > 0
+		&& (!Inventory->IsReserved(Target.Item.InstanceId) || ItemUse->GetHeldId() == Target.Item.InstanceId) ? Target.Item.InstanceId : FGuid();
+}
+
+FKey SInventoryPanel::MenuKey() const
+{
+	return Controls->Matches(EInventoryControl::Grab, EKeys::RightMouseButton) ? EKeys::LeftMouseButton : EKeys::RightMouseButton;
+}
+
+void SInventoryPanel::OpenMenu()
+{
+	FInventoryEntry Entry;
+	const bool bHeldRow = !bPocketsOnly && ItemUse->HasHeldItem() && InRect(Cursor - HeldOrigin(), 0, 0, 220, 60);
+	if (bHeldRow ? !Inventory->GetItem(ItemUse->GetHeldId(), Entry) : !HitItem(Cursor, Entry)) return;
+	if (UPlayerItemUseComponent::GetMenuAction(Entry.Item) == EItemMenuAction::None) return;
+	CancelGesture();
+	bCanDoubleClick = false;
+	SelectedId = MenuItem = Entry.Item.InstanceId;
+	MenuPosition = FVector2D(FMath::Min(Cursor.X, PanelSize().X - MenuSize().X - 8), FMath::Min(Cursor.Y, PanelSize().Y - MenuSize().Y - 8));
 }
 
 FString SInventoryPanel::Describe(EInventoryResult Result)
@@ -257,6 +284,7 @@ void SInventoryPanel::CancelGesture()
 	bDragging = bPendingDrag = bAdding = bTurnLeft = bTurnRight = false;
 	bMouseRotating = bHasRotationDirection = false;
 	Pending = FInventoryEntry();
+	MenuItem.Invalidate();
 	FloorSource.Reset(); bFromFloor = false;
 	FInventoryEntry Selected;
 	if (!bPocketsOnly && ItemUse.IsValid() && Inventory.IsValid() && Inventory->GetItem(SelectedId, Selected)
@@ -268,6 +296,15 @@ void SInventoryPanel::CancelGesture()
 void SInventoryPanel::CommitGesture()
 {
 	if (!Active()) return;
+	if (const FGuid Sack = MergeTarget(); Sack.IsValid())
+	{
+		FInventoryArrangement Request; Request.Kind = EInventoryArrangement::Merge;
+		Request.ItemId = Pending.Item.InstanceId; Request.TargetId = Sack; Request.FloorItem = FloorSource;
+		if (ItemUse->RequestArrangement(Request)) SelectedId = Sack;
+		Status = ItemUse->Status;
+		CancelGesture(); RefreshFloor();
+		return;
+	}
 	if (IsWorldDrop())
 	{
 		if (bFromFloor)
@@ -444,6 +481,20 @@ FReply SInventoryPanel::Press(FKey Key)
 {
 	if (!Controls.IsValid()) return FReply::Handled();
 	auto Is = [&](EInventoryControl Action) { return Controls->Matches(Action, Key); };
+	if (MenuItem.IsValid())
+	{
+		// Any press closes the menu; only a click on its button does something.
+		const FGuid Id = MenuItem;
+		MenuItem.Invalidate();
+		Invalidate(EInvalidateWidgetReason::Paint);
+		if (Key.IsMouseButton() && InRect(Cursor - MenuPosition, 0, 0, MenuSize().X, MenuSize().Y))
+		{
+			if (ItemUse.IsValid() && ItemUse->RunMenuAction(Id)) RefreshFloor();
+			if (ItemUse.IsValid()) Status = ItemUse->Status;
+			return Reply();
+		}
+		if (Is(EInventoryControl::Back) || Is(EInventoryControl::Grab)) return Reply();
+	}
 	if (Is(EInventoryControl::Back) || Is(EInventoryControl::Toggle) || (bChestPanel && Is(EInventoryControl::PickUpWorld)))
 	{
 		if (!Is(EInventoryControl::Back) && ItemUse.IsValid() && bPocketsOnly) { SetPocketsOnly(false); return Reply(); }
@@ -464,6 +515,7 @@ FReply SInventoryPanel::Press(FKey Key)
 		if (!Active() && !bPendingDrag) { ItemUse->DropHeld(); Status = ItemUse->Status; RefreshFloor(); }
 		return Reply();
 	}
+	if (Key == MenuKey() && ItemUse.IsValid() && !Active() && !bPendingDrag) { OpenMenu(); if (MenuItem.IsValid()) return Reply(); }
 	if (ItemUse.IsValid() && HandlePlayerControl(Key)) return Reply();
 	if (Is(EInventoryControl::Drop)) { bCanDoubleClick = false; DropSelected(); return Reply(); }
 	if (Is(EInventoryControl::Grab))
@@ -678,7 +730,10 @@ int32 SInventoryPanel::OnPaint(const FPaintArgs&, const FGeometry& G, const FSla
 		Box(Origin - FVector2D(2), FVector2D(224,64), FLinearColor(.22f,.3f,.36f));
 		Box(Origin, FVector2D(220,60), FLinearColor(.055f,.075f,.095f));
 		if (InRect(Cursor - Origin, 0, 0, 220, 60)) Box(Origin, FVector2D(220,60), FLinearColor(.12f,.19f,.23f));
-		Text(Origin + FVector2D(10,20), ItemUse->HasHeldItem() ? ItemUse->GetHeldName() : TEXT("Empty"), 13,
+		FInventoryEntry Held;
+		const bool bHeld = Inventory->GetItem(ItemUse->GetHeldId(), Held);
+		const FString HeldLabel = bHeld ? Held.Item.GetLabel() : TEXT("Empty");
+		Text(Origin + FVector2D(10,20), HeldLabel, HeldLabel.Len() > 26 ? 10 : 13,
 			ItemUse->HasHeldItem() ? FLinearColor::White : Muted);
 	}
 	for (const auto& View : Pockets)
@@ -702,10 +757,16 @@ int32 SInventoryPanel::OnPaint(const FPaintArgs&, const FGeometry& G, const FSla
 		{
 			if (Entry.PocketId != View.Pocket.Id || (bDragging && Entry.Item.InstanceId == SelectedId)) continue;
 			FInventoryItemProfile Profile;
-			if (Inventory->GetProfile(Entry.ProfileId, Profile))
-				Shape(Profile, View.Origin + Entry.Position, Entry.AngleDegrees,
+			if (!Inventory->GetProfile(Entry.ProfileId, Profile)) continue;
+			const EAmmoRole Ammo = Entry.Item.Definition->Ammo.Role;
+			Shape(Profile, View.Origin + Entry.Position, Entry.AngleDegrees,
 					(Inventory->IsReserved(Entry.Item.InstanceId) || (ItemUse.IsValid() && ItemUse->IsArranging() && ItemUse->GetArrangement().ItemId == Entry.Item.InstanceId))
-					? FLinearColor(0.15f,0.22f,0.25f) : Entry.Item.InstanceId == SelectedId ? FLinearColor(0.43f, 0.62f, 0.73f) : FLinearColor(0.3f, 0.4f, 0.47f));
+					? FLinearColor(0.15f,0.22f,0.25f) : Entry.Item.InstanceId == SelectedId ? FLinearColor(0.43f, 0.62f, 0.73f) : Ammo == EAmmoRole::Rounds ? FLinearColor(.34f, .27f, .17f) : FLinearColor(0.3f, 0.4f, 0.47f));
+			if (Ammo != EAmmoRole::Rounds && Ammo != EAmmoRole::Magazine) continue;
+			const FString Count = Ammo == EAmmoRole::Rounds ? FString::FromInt(Entry.Item.GetRounds())
+				: FString::Printf(TEXT("%d/%d"), Entry.Item.GetRounds(), Entry.Item.GetCapacity());
+			const int32 Size = Ammo == EAmmoRole::Rounds ? 11 : 8;
+			Text(View.Origin + Entry.Position - FVector2D(Count.Len() * Size * .36, Size * .85), Count, Size);
 		}
 	}
 	if (Player.IsValid())
@@ -725,7 +786,7 @@ int32 SInventoryPanel::OnPaint(const FPaintArgs&, const FGeometry& G, const FSla
 				Box(RowOrigin, FVector2D(248,36), FLinearColor(.12f,.19f,.23f));
 			const bool bPendingSource = ItemUse.IsValid() && ItemUse->IsArranging() && ItemUse->GetArrangement().FloorItem == Actor;
 			if (bPendingSource) Box(RowOrigin, FVector2D(248,36), FLinearColor(.08f,.12f,.14f));
-			Text(RowOrigin + FVector2D(10,8), Actor->GetItem().Definition->DisplayName.ToString(), 12, bPendingSource ? Muted : FLinearColor::White);
+			Text(RowOrigin + FVector2D(10,8), Actor->GetItem().GetLabel(), 12, bPendingSource ? Muted : FLinearColor::White);
 		}
 		if (FloorItems.IsEmpty()) Text(Origin + FVector2D(10,12), TEXT("No nearby items"), 12, Muted);
 		Out.PopClip();
@@ -763,6 +824,9 @@ int32 SInventoryPanel::OnPaint(const FPaintArgs&, const FGeometry& G, const FSla
 		Control(EInventoryControl::Stow, TEXT("stow held item"));
 		Control(EInventoryControl::Back, TEXT("close interface"));
 		Y += 12;
+		Line(FString(MenuKey() == EKeys::RightMouseButton ? TEXT("Right") : TEXT("Left")) + TEXT("-click a magazine: reload it"));
+		Line(FString(MenuKey() == EKeys::RightMouseButton ? TEXT("Right") : TEXT("Left")) + TEXT("-click an ammo box: open it"));
+		Line(TEXT("Drag a sack onto another to join them."));
 		Line(TEXT("Drag floor names into a storage grid."));
 		Line(TEXT("Clear the storage containers to drop."));
 		Line(TEXT("The floor list also accepts world drops."));
@@ -801,25 +865,33 @@ int32 SInventoryPanel::OnPaint(const FPaintArgs&, const FGeometry& G, const FSla
 		Text(FVector2D(40, PanelSize().Y - 80), FString::Printf(TEXT("Arranging... %.0f%%"), ItemUse->GetArrangementProgress() * 100), 13, Muted);
 	}
 	if ((!ItemUse.IsValid() || !ItemUse->IsArranging()) && Inventory->GetItem(SelectedId, Selected))
-		Text(FVector2D(40, PanelSize().Y - 80), Selected.Item.Definition->DisplayName.ToString(), 13);
+		Text(FVector2D(40, PanelSize().Y - 80), Selected.Item.GetLabel(), 13);
 	if (Active())
 	{
 		FName Pocket;
 		FVector2D Center;
 		const auto Result = Preview(Pocket, Center);
 		const bool bDrop = IsWorldDrop();
-		const bool bValid = bDrop || Result == EInventoryResult::Success;
+		const bool bMerge = MergeTarget().IsValid();
+		const bool bValid = bMerge || bDrop || Result == EInventoryResult::Success;
 		FInventoryItemProfile Profile;
 		if (Inventory->GetProfile(Pending.ProfileId, Profile))
 		{
 			// Show the actual rotated silhouette, including the portion outside the storage area.
 			Shape(Profile, PreviewCenter(), PreviewAngle, bValid ? FLinearColor(0.09f, 0.68f, 0.35f) : FLinearColor(0.84f, 0.12f, 0.12f));
 		}
-		Text(FVector2D(40, PanelSize().Y - 50), (bDrop ? FString(TEXT("Drop at your feet")) : Describe(Result)) + FString::Printf(TEXT("  |  %.1f degrees"), PreviewAngle), 14,
+		Text(FVector2D(40, PanelSize().Y - 50), (bMerge ? FString(TEXT("Add to this sack")) : bDrop ? FString(TEXT("Drop at your feet")) : Describe(Result)) + FString::Printf(TEXT("  |  %.1f degrees"), PreviewAngle), 14,
 			bValid ? FLinearColor(0.3f, 1, 0.6f) : FLinearColor(1, 0.4f, 0.3f));
 	}
 	else Text(FVector2D(40, PanelSize().Y - 50), Status, 12, Muted);
 	Text(FVector2D(40, PanelSize().Y - 22), FString::Printf(TEXT("%d items"), Entries.Num()), 11, Muted);
+	if (FInventoryEntry Target; MenuItem.IsValid() && Inventory->GetItem(MenuItem, Target))
+	{
+		const bool bOver = InRect(Cursor - MenuPosition, 0, 0, MenuSize().X, MenuSize().Y);
+		Box(MenuPosition - FVector2D(2), MenuSize() + FVector2D(4), FLinearColor(.3f,.4f,.47f));
+		Box(MenuPosition, MenuSize(), bOver ? FLinearColor(.14f,.24f,.3f) : FLinearColor(.03f,.045f,.06f));
+		Text(MenuPosition + FVector2D(14,8), UPlayerItemUseComponent::GetMenuLabel(UPlayerItemUseComponent::GetMenuAction(Target.Item)), 13);
+	}
 	return Layer;
 }
 

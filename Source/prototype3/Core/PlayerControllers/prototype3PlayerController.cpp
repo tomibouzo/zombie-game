@@ -22,6 +22,7 @@
 #include "UI/Inventory/InventoryInputSettings.h"
 #include "InputKeyEventArgs.h"
 #include "Gameplay/Player/Inventory/PlayerItemUseComponent.h"
+#include "Gameplay/Player/Inventory/InventoryTestPile.h"
 #include "Gameplay/Player/Inventory/ItemUseSettings.h"
 #include "Gameplay/Player/Vitals/PlayerVitalsComponent.h"
 #include "Engine/GameViewportClient.h"
@@ -383,7 +384,7 @@ bool Aprototype3PlayerController::InputKey(const FInputKeyEventArgs& Params)
 			}
 			if (Controls->Matches(EInventoryControl::Reload, Params.Key))
 			{
-				// Does nothing unless a pistol with room in its magazine is held.
+				// Does nothing unless a gun with room for more rounds is held.
 				auto* Weapon = Params.Event == IE_Pressed && GetPawn() ? GetPawn()->FindComponentByClass<UPlayerWeaponComponent>() : nullptr;
 				if (Weapon) Weapon->StartReload();
 				return true;
@@ -406,6 +407,14 @@ bool Aprototype3PlayerController::InputKey(const FInputKeyEventArgs& Params)
 				}
 		}
 	return Super::InputKey(Params);
+}
+
+void Aprototype3PlayerController::GunKit()
+{
+#if !UE_BUILD_SHIPPING
+	const int32 Count = AInventoryTestPile::DropGunKit(GetPawn());
+	ClientMessage(FString::Printf(TEXT("%d gun and ammunition items dropped around you."), Count));
+#endif
 }
 
 void Aprototype3PlayerController::ToggleInventoryDemo(bool bLegacyLab, bool bPocketsOnly, FName ChestPocket)

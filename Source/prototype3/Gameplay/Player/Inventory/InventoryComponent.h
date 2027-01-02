@@ -49,6 +49,16 @@ public:
 	bool ConsumeReservedItem(FGuid Id);
 	/** Changes the rounds stored in a firearm the player owns. */
 	bool SetLoadedRounds(FGuid Id, int32 Rounds);
+	/** Moves as many rounds as fit from a sack into a sack, magazine or hand-loaded gun of the same type. An empty sack is gone. */
+	int32 MoveRounds(FGuid Sack, FGuid Target, int32 Limit = MAX_int32);
+	/** Adds rounds that come from outside this inventory, up to the free room. Returns how many were taken. */
+	int32 AddRounds(FGuid Target, const UItemDefinition* Rounds, int32 Count);
+	/** The box becomes a sack of its rounds in the same place, after filling sacks already in that storage. */
+	EInventoryResult OpenBox(FGuid Box);
+	/** Puts a stored magazine in the gun. The one that was inside takes its place, with the rounds it has left. */
+	EInventoryResult SwapMagazine(FGuid Gun, FGuid Magazine);
+	/** Takes the magazine out of a gun and puts it, with its rounds, in the first free space of a storage. */
+	EInventoryResult EjectMagazine(FGuid Gun, FName Pocket);
 	bool FindSpace(FGuid Id, FName Pocket, FVector2D& OutPosition) const;
 private:
 	friend class UZoneTravelComponent;
@@ -60,5 +70,6 @@ private:
 	UPROPERTY(Transient)
 	TArray<FInventoryEntry> Entries;
 	int32 FindItem(FGuid Id) const;
+	const FInventoryItemProfile* FindProfile(const UItemDefinition* Definition) const;
 	EInventoryResult ValidatePlacement(FName ProfileId, FName PocketId, FVector2D Position, double AngleDegrees, FGuid IgnoredId) const;
 };

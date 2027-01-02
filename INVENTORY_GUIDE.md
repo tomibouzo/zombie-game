@@ -95,11 +95,12 @@ sprint still requires forward input.
 | Gameplay | Pick up looked-at floor item | E |
 | Gameplay or inventory | Drop held item | P |
 | Gameplay | Toggle flashlight (only while a flashlight is in your hands; left mouse does the same) | F |
-| Gameplay | Reload the held pistol | R |
+| Gameplay | Reload the held gun from the pockets | R |
 | Gameplay or pockets | Open / close pockets | Tab |
 | Gameplay or inventory | Open / close backpack | I |
 | Backpack open | Next pocket | Tab |
 | Inventory | Select / drag / place item | Left mouse |
+| Inventory | Menu for a magazine, ammo box or gun | Right mouse, while not dragging |
 | Inventory | Rotate item with mouse | Hold right mouse |
 | Inventory | Rotate item left / right | Q / E |
 | Inventory | Cancel item placement | C |
@@ -118,14 +119,48 @@ The isolated geometry laboratory retains its B add-bandage test control.
 Primary and secondary execute only the matching item contract slot. A missing
 slot does nothing. With empty hands, primary retains the existing punch.
 **Knife:** primary slashes. Hold it to keep slashing. Stand upright and have stamina, as for the punch.
-**Pistol:** primary fires one shot per press, hold secondary to aim, R reloads its 10 rounds.
-Aiming is steadier and slows the player to a walk. Spare ammunition is unlimited until loot tables exist.
-Shots attract zombies within about 30 m, a temporary rule until the stealth rework.
-Stowing, dropping or opening a backpack or chest cancels a reload without adding rounds.
-Rounds stay with each pistol in pockets, chests, on the floor and in saves. A pistol
-without a recorded count, as in older saves, is full.
-Values are editable on the player's Weapon and melee components. The arm clips come from
-`Scripts/CreateWeaponAnimations.py`; code and checks are in `Gameplay/Combat/Weapons`.
+**Guns:** primary fires, hold secondary to aim, R reloads. Aiming is steadier and slows the player to a walk.
+The distances at which shots attract zombies are a temporary rule until the stealth rework.
+
+| Gun | Ammunition | Rounds | Damage (a zombie has 60) | Fires | Heard from |
+| --- | --- | --- | --- | --- | --- |
+| Pistol | 9 mm, pistol magazine | 10 | 30 | Once per press | 30 m |
+| MP7 | 4.6 mm, MP7 magazine | 30 | 14 | While held, 13 per second | 25 m |
+| M4 | 5.56 mm, M4 magazine | 30 | 35 | While held, 9 per second | 40 m |
+| Pump shotgun | 12-gauge shells, no magazine | 5 | 8 pellets of 12 | Once per press, 0.9 s apart | 40 m |
+
+Stowing, dropping or opening a backpack or chest cancels a reload, which then changes nothing.
+Values are on each gun's asset, `DA_Item_<name>`. The arm clips come from `Scripts/CreateWeaponAnimations.py`
+and `Scripts/CreateGunAnimations.py`; code and checks are in `Gameplay/Combat/Weapons`.
+
+## Ammunition and magazines
+
+- **Boxes:** right-click one in the inventory and choose **Open**. Its rounds fill sacks of the same type in
+  that storage, and the rest become a new sack where the box was.
+- **Sacks** hold loose rounds of one type and never mix. Drag one onto another of the same type to join them.
+  Picking up loose rounds with E fills a matching sack in the pockets or hands first.
+- **Magazines** accept only their own rounds. Right-click one and choose **Reload**: it takes rounds from every
+  matching sack within reach, smallest first. It is instant for now. New magazines are empty.
+- **R** uses the fullest matching magazine in the three pockets, never the backpack, and only if it has more
+  rounds than the one in the gun. The old magazine takes its place in the pocket with its remaining rounds.
+- **Shotgun:** R loads shells from a pocket sack one at a time. Firing stops the loading and keeps the shells already in.
+- Right-click a gun and choose **Remove magazine** to take its magazine out and fill it.
+
+| Ammunition | Most in a sack | In a box |
+| --- | --- | --- |
+| 9 mm | 40 | 20 |
+| 4.6 mm | 60 | 40 |
+| 5.56 mm | 40 | 30 |
+| 12-gauge | 12 | 10 |
+
+Rounds stay with each gun, magazine and sack in pockets, chests, on the floor and in saves. Guns in saves made
+before magazines existed get a magazine holding the rounds they had. New games start with one empty spare pistol
+magazine in a pocket and one 9 mm box in the backpack.
+
+**Testing:** the floor pile in `Lvl_FirstPerson` includes every type. In any map, open the console and type
+`GunKit` to drop every gun, magazine, box and round type around the player. Houses do not contain them yet.
+To start new games with every gun, two of each magazine (one full) and two of each box, create an empty file named
+`Saved/StartWithGuns.txt` in the project folder; delete it to return to the normal start. Git ignores that file.
 
 **Held items:** every item sits in the right hand, in the same simple shape it has on the floor.
 Using a bandage wraps it around the left forearm; food and water are raised towards the mouth.

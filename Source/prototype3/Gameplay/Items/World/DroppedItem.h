@@ -34,10 +34,14 @@ public:
 	static ADroppedItem* DropFromInventory(UInventoryComponent* Inventory, FGuid InstanceId, APawn* Player, FString& Error);
 	static bool HasWorldRepresentation(const FItemInstance& Item);
 	/** Creates one NEW world-owned instance; never copies an existing inventory identity. */
-	static ADroppedItem* SpawnWorldItem(UWorld* World, const FInventoryItemProfile& Profile, const FTransform& Transform);
+	static ADroppedItem* SpawnWorldItem(UWorld* World, const FInventoryItemProfile& Profile, const FTransform& Transform, int32 Quantity = 1);
 	static ADroppedItem* RestoreWorldItem(UWorld* World, const FItemInstance& Item, FName ProfileId, const FTransform& Transform);
 	/** Builds the item's simple model. The floor item and the player's hand show the same one. */
 	static TArray<UStaticMeshComponent*> AddModel(AActor* Owner, USceneComponent* Parent, FName Socket, FName ItemId, const FTransform& Offset);
+	/** Where the shotgun's pump rests in its model. */
+	static FVector PumpRest() { return FVector(6, 0, 2.2); }
+	/** The part of a model with this name, or null. */
+	static UStaticMeshComponent* FindPart(const TArray<UStaticMeshComponent*>& Parts, const TCHAR* Name);
 	static bool GetWorldHalfExtent(const UItemDefinition* Definition, FVector& OutExtent);
 	bool WouldMoveAtFeet(APawn* Player) const;
 	static TArray<TWeakObjectPtr<ADroppedItem>> FindNearby(APawn* Player);
@@ -50,6 +54,8 @@ public:
 	EInventoryResult StagePickUp(UInventoryComponent* Inventory, APawn* Player, FName Pocket, FVector2D Position, double Angle);
 	void FinishStagedPickUp();
 	FDroppedItemPickedUp OnPickedUp;
+	/** Moves loose rounds into a sack the player owns. What does not fit stays here; an empty pile is gone. */
+	int32 GiveRounds(UInventoryComponent* Inventory, FGuid Sack);
 	void CancelStagedPickUp(UInventoryComponent* Inventory);
 	bool DropAtFeet(APawn* Player, FString& Error);
 	/** Sends this item flying from Start. Its first impact makes a noise that zombies investigate. */

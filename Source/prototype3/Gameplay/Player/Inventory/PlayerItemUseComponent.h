@@ -14,13 +14,18 @@ class ADroppedItem;
 class USpotLightComponent;
 
 enum class EBackpackMode : uint8 { Closed, Selecting, Quick, Slow };
-enum class EInventoryArrangement : uint8 { Move, PickUp, Drop, FloorDrop, Take, Stow, TakeFloor };
+/** Merge pours a sack, stored or on the floor, into another sack of the same rounds. */
+enum class EInventoryArrangement : uint8 { Move, PickUp, Drop, FloorDrop, Take, Stow, TakeFloor, Merge };
+/** What right-clicking an item in the inventory offers. */
+enum class EItemMenuAction : uint8 { None, ReloadMagazine, OpenBox, RemoveMagazine };
 
 /** A proposed operation only. Ownership stays at the source until commit. */
 struct FInventoryArrangement
 {
 	EInventoryArrangement Kind = EInventoryArrangement::Move;
 	FGuid ItemId;
+	/** The sack that receives a merge. */
+	FGuid TargetId;
 	TWeakObjectPtr<ADroppedItem> FloorItem;
 	FName Pocket;
 	FVector2D Position = FVector2D::ZeroVector;
@@ -63,6 +68,17 @@ public:
 	bool ThrowHeld();
 	bool Stow();
 	void ClearHeld();
+	static EItemMenuAction GetMenuAction(const FItemInstance& Item);
+	static FString GetMenuLabel(EItemMenuAction Action);
+	/** Runs the item's menu action, if the player can reach it. Status says what happened either way. */
+	bool RunMenuAction(FGuid Id);
+	/** Fills a magazine from the sacks within reach: pockets, hands, and the backpack or chest while open. */
+	bool FillMagazine(FGuid Id);
+	bool OpenAmmoBox(FGuid Id);
+	/** Takes the magazine out of a gun, into a pocket if it fits, otherwise next to the gun. */
+	bool RemoveMagazine(FGuid Id);
+	/** What the gun can be reloaded with right now: the fullest magazine, or a sack, in a pocket. Never the backpack. */
+	FGuid FindPocketAmmo(const FItemInstance& Gun) const;
 	bool HasStowHome() const;
 	bool CanReplaceWithFloorItem() const;
 	bool IsPickupBlockedNoticeVisible() const;
@@ -109,6 +125,7 @@ public:
 	FString Status;
 	/** A short message for the player during gameplay; empty once it has expired. */
 	FString GetNotice() const;
+	void ShowNotice(const FString& Text);
 	/** Fixture/setup helper. Player storage placement is always manual through the panel. */
 	bool Transfer(FGuid Id, FName Pocket);
 	void Advance(float Seconds);
@@ -128,7 +145,6 @@ private:
 	float PickupBlockedUntil = 0;
 	FString Notice;
 	double NoticeUntil = 0;
-	void ShowNotice(const FString& Text);
 	bool bUsing = false, bOpening = false, bBackpackOpen = false, bBackpackEquipped = true;
 	float Elapsed = 0, Duration = 3;
 	EBackpackMode BackpackMode = EBackpackMode::Closed;
@@ -152,6 +168,7 @@ private:
 	bool bActiveSecondary = false;
 	const UHealingItemActionData* HealingAction(bool bSecondary) const;
 	bool HandleWeaponAction(const UItemActionData* Contract);
+	bool IsWithinReach(const FInventoryEntry& Entry) const;
 	void UpdateVisual();
 	void TrySpawnSpikes();
 	bool bSpikesSpawnAttempted = false;

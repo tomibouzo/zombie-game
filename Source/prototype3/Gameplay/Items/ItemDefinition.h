@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
+#include "Gameplay/Items/ItemAmmo.h"
 #include "ItemDefinition.generated.h"
 
 class UItemActionData;
@@ -53,6 +54,21 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, BlueprintReadOnly, Category="Item|Actions")
 	TObjectPtr<UItemActionData> SecondaryAction = nullptr;
 
+	/** Rounds, boxes, magazines and guns. Each refers to the exact items it works with. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Ammo")
+	FItemAmmoData Ammo;
+
+	/** Used only by guns. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Ammo")
+	FGunStats Gun;
+
+	bool IsGun() const { return Ammo.Role == EAmmoRole::Gun; }
+	/** A gun without magazines is loaded one round at a time. */
+	bool IsLoadedByHand() const { return IsGun() && Ammo.Magazines.IsEmpty(); }
+
 	UFUNCTION(BlueprintPure, Category="Item")
 	bool IsValidDefinition() const;
+
+private:
+	bool HasValidAmmo() const;
 };

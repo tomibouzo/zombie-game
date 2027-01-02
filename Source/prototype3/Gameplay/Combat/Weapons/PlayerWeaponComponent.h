@@ -16,12 +16,13 @@ class USkeletalMesh;
 class USkeletalMeshComponent;
 class USoundBase;
 class UStaticMeshComponent;
+struct FInventoryEntry;
 
-enum class EHeldWeapon : uint8 { None, Knife, Pistol };
+enum class EHeldWeapon : uint8 { None, Knife, Gun };
 
 /**
- * Presents the item in the player's hands, weapon or not, and runs the pistol: fire, aim and reload.
- * The item in the hands stays owned by the inventory, which also stores its loaded rounds.
+ * Presents the item in the player's hands, weapon or not, and runs the guns: fire, aim and reload.
+ * The item in the hands stays owned by the inventory, which also stores its magazine and loaded rounds.
  * Knife damage belongs to UPlayerMeleeComponent, next to the unarmed punch.
  */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
@@ -41,38 +42,25 @@ public:
 
 	/** One shot. False without a loaded round, while reloading, or before the next shot is ready. */
 	bool TryFire();
+	/** The fire button. An automatic gun keeps firing while it is held; a shotgun stops loading shells to fire. */
+	void SetTrigger(bool bPressed);
 	void SetAiming(bool bNewAiming);
-	/** True only while the pistol is really being aimed; reloading lowers it. */
+	/** True only while a gun is really being aimed; reloading lowers it. */
 	bool IsAiming() const;
+	/** Uses the fullest magazine, or one loose round, from the pockets. Never from the backpack. */
 	bool StartReload();
 	bool IsReloading() const { return ReloadRemaining > 0; }
-	/** Stops aiming and an unfinished reload, which adds no rounds. */
+	/** Stops aiming and an unfinished reload, which changes nothing. */
 	void CancelActions();
 	int32 GetLoadedRounds() const;
-	int32 GetMagazineSize() const { return FMath::Max(MagazineSize, 1); }
+	/** Zero when the gun has no magazine in it. */
+	int32 GetMagazineSize() const;
 
 	void PlayKnifeSlash(float Seconds);
 	void Advance(float Seconds);
 
-	/** Two body shots kill a standard zombie (60 health). Provisional values. */
-	UPROPERTY(EditAnywhere, Category="Pistol", meta=(ClampMin="0")) float PistolDamage = 30.f;
-	/** Compared with the zombie's interrupt threshold (25): every hit staggers it. */
-	UPROPERTY(EditAnywhere, Category="Pistol", meta=(ClampMin="0")) float PistolImpact = 30.f;
-	UPROPERTY(EditAnywhere, Category="Pistol", meta=(ClampMin="1")) int32 MagazineSize = 10;
-	UPROPERTY(EditAnywhere, Category="Pistol", meta=(ClampMin="0.05", Units="s")) float FireInterval = .3f;
-	UPROPERTY(EditAnywhere, Category="Pistol", meta=(ClampMin="0.1", Units="s")) float ReloadSeconds = 2.f;
-	UPROPERTY(EditAnywhere, Category="Pistol", meta=(ClampMin="100", Units="cm")) float PistolRange = 6000.f;
-	/** Half angle of the shot cone. */
-	UPROPERTY(EditAnywhere, Category="Pistol", meta=(ClampMin="0", Units="deg")) float HipSpread = 2.f;
-	UPROPERTY(EditAnywhere, Category="Pistol", meta=(ClampMin="0", Units="deg")) float MovingSpread = 1.5f;
-	UPROPERTY(EditAnywhere, Category="Pistol", meta=(ClampMin="0", Units="deg")) float AimSpread = .25f;
-	UPROPERTY(EditAnywhere, Category="Pistol", meta=(ClampMin="0", Units="deg")) float RecoilPitch = .9f;
-	UPROPERTY(EditAnywhere, Category="Pistol|Aim", meta=(ClampMin="0.01", Units="s")) float AimSeconds = .18f;
-	/** Degrees removed from the view while aiming. */
-	UPROPERTY(EditAnywhere, Category="Pistol|Aim", meta=(ClampMin="0", ClampMax="60", Units="deg")) float AimZoom = 20.f;
-	/** Moves the eye behind the sights, in camera space (forward, right, up). */
-	UPROPERTY(EditAnywhere, Category="Pistol|Aim") FVector AimEyeOffset = FVector(0, 10.95, 1.8);
-	UPROPERTY(EditAnywhere, Category="Pistol") TObjectPtr<USoundBase> FireSound;
+	/** The guns' numbers live in their item definitions. They all share this placeholder sound, at different pitches. */
+	UPROPERTY(EditAnywhere, Category="Guns") TObjectPtr<USoundBase> FireSound;
 
 protected:
 	virtual void BeginPlay() override;
@@ -92,6 +80,7 @@ private:
 	UPROPERTY(Transient) TSubclassOf<UAnimInstance> WeaponView;
 	UPROPERTY(Transient) TSubclassOf<UAnimInstance> PistolBodyClass;
 	UPROPERTY(Transient) TSubclassOf<UAnimInstance> KnifeBodyClass;
+	UPROPERTY(Transient) TSubclassOf<UAnimInstance> LongGunBodyClass;
 	UPROPERTY() TObjectPtr<USkeletalMesh> PistolMesh;
 	UPROPERTY() TObjectPtr<UAnimSequence> FireClip;
 	UPROPERTY() TObjectPtr<UAnimSequence> DryFireClip;
@@ -100,8 +89,19 @@ private:
 	UPROPERTY() TObjectPtr<UAnimSequence> KnifeDrawClip;
 	UPROPERTY() TObjectPtr<UAnimSequence> SlashClip;
 	UPROPERTY() TObjectPtr<UAnimSequence> KnifeReadyClip;
+	/** The arm clips of the gun in hands. The pistol keeps its own set above. */
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> GunHoldClip;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> GunDrawClip;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> GunFireClip;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> GunReloadClip;
+	UPROPERTY(Transient) TObjectPtr<const UItemDefinition> HeldDefinition;
 	EHeldWeapon Weapon = EHeldWeapon::None;
 	FGuid WeaponItem;
+	FGuid ReloadSource;
+	bool bTrigger = false;
+	FVector EyeOffset = FVector::ZeroVector;
+	float AimSeconds = .18f, AimZoom = 20.f;
+	float PumpTime = -1;
 	bool bWantsAim = false;
 	float AimAlpha = 0;
 	float BaseViewModelFOV = 0;
@@ -113,7 +113,7 @@ private:
 	FVector EyeBeforeSwap = FVector::ZeroVector;
 	bool bMeasureEyeSwap = false;
 
-	/** Anything held that is not a weapon: its model parts, in the hand of the view and of the body. */
+	/** The model parts of anything held except the pistol and the knife, in the hand of the view and of the body. */
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> ItemParts;
 	UPROPERTY() TObjectPtr<UAnimSequence> ItemHoldClip;
 	UPROPERTY() TObjectPtr<UAnimSequence> ItemDrawClip;
@@ -126,6 +126,11 @@ private:
 
 	void CreateModels();
 	void ShowItem(FName ItemId);
+	void ShowGun();
+	bool GetGun(FInventoryEntry& Entry) const;
+	void StopReload();
+	void UpdateGunParts();
+	void Kick(float Pitch);
 	void UpdateItemUse();
 	void PointLight();
 	void UseAnimations(TSubclassOf<UAnimInstance> View, TSubclassOf<UAnimInstance> Body);

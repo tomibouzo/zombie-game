@@ -18,10 +18,13 @@
 #include "Gameplay/Items/ItemDefinition.h"
 #include "Gameplay/Items/World/DroppedItem.h"
 #include "Gameplay/Player/Inventory/InventoryComponent.h"
+#include "Gameplay/Player/Inventory/InventoryTestPile.h"
 #include "Gameplay/Player/Inventory/PlayerItemUseComponent.h"
 #include "Gameplay/Player/Vitals/PlayerVitalsComponent.h"
 #include "Misc/ScopeExit.h"
+#include "UI/Inventory/InventoryDemoData.h"
 #include "UI/Inventory/InventoryInputSettings.h"
+#include "UI/Inventory/SInventoryPanel.h"
 #include "UObject/StrongObjectPtr.h"
 
 struct FPlayerWeaponTestAccess
@@ -81,6 +84,34 @@ struct FWeaponRange
 		for (const FInventoryEntry& Entry : Use->Inventory->GetEntries()) if (Entry.Item.Definition->ItemId == Id) return Entry.Item.InstanceId;
 		return FGuid();
 	}
+	FInventoryEntry Get(FGuid Id) const
+	{
+		FInventoryEntry Entry;
+		Use->Inventory->GetItem(Id, Entry);
+		return Entry;
+	}
+	/** Adds an item to a storage wherever it fits. */
+	FGuid Add(FName Id, FName Pocket, int32 Quantity = 1) const
+	{
+		for (const FInventoryItemProfile& Profile : InventoryDemo::AmmoProfiles())
+		{
+			if (Profile.Definition->ItemId != Id) continue;
+			const FItemInstance Item = FItemInstance::Create(Profile.Definition, Quantity);
+			FVector2D Place;
+			for (Place.Y = 0; Place.Y < 700; Place.Y += 4)
+				for (Place.X = 0; Place.X < 500; Place.X += 4)
+					if (Use->Inventory->AddItem(Item, Profile.Id, Pocket, Place, 0) == EInventoryResult::Success) return Item.InstanceId;
+		}
+		return FGuid();
+	}
+	/** Sets the rounds in the only loose pistol magazine. */
+	void Spare(int32 Rounds) const { Use->Inventory->SetLoadedRounds(Find(TEXT("PistolMagazine")), Rounds); }
+	int32 Count(FName Id) const
+	{
+		int32 Result = 0;
+		for (const FInventoryEntry& Entry : Use->Inventory->GetEntries()) Result += Entry.Item.Definition->ItemId == Id ? 1 : 0;
+		return Result;
+	}
 	bool Take(FGuid Id)
 	{
 		Use->BeginOpenBackpack(false);
@@ -127,7 +158,7 @@ bool FPlayerPistolTest::RunTest(const FString&)
 	Range.Run(.3f);
 	TestFalse(TEXT("Empty hands cannot fire"), Weapon.TryFire());
 	if (!TestTrue(TEXT("Pistol taken"), Range.Take(Pistol))) return false;
-	TestTrue(TEXT("Pistol recognised"), Weapon.GetWeapon() == EHeldWeapon::Pistol);
+	TestTrue(TEXT("Pistol recognised"), Weapon.GetWeapon() == EHeldWeapon::Gun);
 	TestTrue(TEXT("Armed body animation"), Range.Player->GetMesh()->GetAnimClass() != UnarmedBody);
 	TestTrue(TEXT("Pistol model shown"), FPlayerWeaponTestAccess::Gun(Weapon)->IsVisible());
 	TestEqual(TEXT("A new pistol is loaded"), Weapon.GetLoadedRounds(), 10);
@@ -140,6 +171,7 @@ bool FPlayerPistolTest::RunTest(const FString&)
 	{
 		Range.Look(Pitch);
 		Use.Inventory->SetLoadedRounds(Pistol, 3);
+		Range.Spare(10);
 		Weapon.StartReload();
 		Range.Run(.8f);
 		const FVector Result = Range.Hand();
@@ -170,7 +202,7 @@ bool FPlayerPistolTest::RunTest(const FString&)
 	TestTrue(TEXT("Aiming"), Weapon.IsAiming());
 	Use.PressItemAction(false);
 	TestEqual(TEXT("One round spent"), Weapon.GetLoadedRounds(), 9);
-	TestEqual(TEXT("Shot damage"), Full - Zombie->Health, Weapon.PistolDamage);
+	TestEqual(TEXT("Shot damage"), Full - Zombie->Health, 30.f);
 	TestTrue(TEXT("A shot staggers"), Zombie->IsStaggered());
 	Use.PressItemAction(false);
 	TestEqual(TEXT("Shots need the fire interval"), Weapon.GetLoadedRounds(), 9);
@@ -182,6 +214,11 @@ bool FPlayerPistolTest::RunTest(const FString&)
 	Zombie->Destroy();
 
 	Range.Run(.35f);
+	Range.Spare(0);
+	TestFalse(TEXT("An empty magazine is no use"), Weapon.StartReload());
+	Range.Spare(8);
+	TestFalse(TEXT("Nor is one with no more rounds than the gun"), Weapon.StartReload());
+	Range.Spare(10);
 	TestTrue(TEXT("Reload starts"), Weapon.StartReload());
 	TestFalse(TEXT("Reloading lowers the aim"), Weapon.IsAiming());
 	TestFalse(TEXT("No shot while reloading"), Weapon.TryFire());
@@ -206,7 +243,9 @@ bool FPlayerPistolTest::RunTest(const FString&)
 	TestTrue(TEXT("Reload"), Weapon.StartReload());
 	Range.Run(2.1f);
 	TestEqual(TEXT("Full magazine"), Weapon.GetLoadedRounds(), 10);
+	TestEqual(TEXT("The old magazine is in the pocket with its rounds"), Range.Get(Range.Find(TEXT("PistolMagazine"))).Item.GetRounds(), 8);
 	TestFalse(TEXT("A full magazine does not reload"), Weapon.StartReload());
+	Range.Spare(0);
 	for (int32 Shot = 0; Shot < 10; ++Shot) { TestTrue(TEXT("Shot"), Weapon.TryFire()); Range.Run(.35f); }
 	TestFalse(TEXT("Empty"), Weapon.TryFire());
 	TestEqual(TEXT("Never below zero"), Weapon.GetLoadedRounds(), 0);
@@ -279,6 +318,240 @@ bool FPlayerKnifeTest::RunTest(const FString&)
 	TestEqual(TEXT("Punch damage is unchanged"), Full - Zombie->Health, Range.Melee->KnifeDamage + Range.Melee->UnarmedDamage);
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayerGunsTest, "Prototype.Combat.Guns",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FPlayerGunsTest::RunTest(const FString&)
+{
+	FWeaponRange Range;
+	if (!TestTrue(TEXT("Player ready"), Range.Player && Range.Weapon && Range.Use && Range.Use->Inventory)) return false;
+	auto& Weapon = *Range.Weapon;
+	auto& Use = *Range.Use;
+	auto& Inventory = *Use.Inventory;
+	USkeletalMeshComponent* const View = Range.Player->GetFirstPersonMesh();
+	const FName Bag = TEXT("Backpack"), Pocket = UPlayerItemUseComponent::QuickPocketId(2);
+	// Room to work with.
+	for (const FInventoryEntry& Entry : Inventory.GetEntries())
+		if (Entry.PocketId == Bag || Entry.PocketId == Pocket) { FItemInstance Removed; Inventory.RemoveItem(Entry.Item.InstanceId, Removed); }
+	Range.Run(.3f);
+	auto Part = [&](const TCHAR* Name) { return ADroppedItem::FindPart(TArray<UStaticMeshComponent*>(ToRawPtrTArrayUnsafe(FPlayerWeaponTestAccess::Parts(Weapon))), Name); };
+
+	struct FExpected { FName Id, Magazine; int32 Capacity; int32 ShotsToKill; float PerSecond; };
+	for (const FExpected& Gun : { FExpected{ TEXT("MP7"), TEXT("MP7Magazine"), 30, 5, 13.f }, FExpected{ TEXT("M4"), TEXT("M4Magazine"), 30, 2, 9.f },
+		FExpected{ TEXT("PumpShotgun"), NAME_None, 5, 1, 1.f } })
+	{
+		const FString Name = Gun.Id.ToString() + TEXT(": ");
+		const FGuid Id = Range.Add(Gun.Id, Bag);
+		if (!TestTrue(Name + TEXT("fits in the backpack"), Id.IsValid())) return false;
+		TestFalse(Name + TEXT("does not fit in a pocket"), Range.Add(Gun.Id, Pocket).IsValid());
+		if (!TestTrue(Name + TEXT("taken"), Range.Take(Id))) return false;
+		TestTrue(Name + TEXT("recognised"), Weapon.GetWeapon() == EHeldWeapon::Gun);
+		TestEqual(Name + TEXT("a new gun is full"), Weapon.GetLoadedRounds(), Gun.Capacity);
+		Range.Run(1.f);
+
+		// Pointing ahead, in view, with the left hand under the front of the gun, at every view angle.
+		UStaticMeshComponent* const Barrel = Part(TEXT("Barrel"));
+		UStaticMeshComponent* const Support = Part(Gun.Id == TEXT("MP7") ? TEXT("Foregrip") : Gun.Id == TEXT("M4") ? TEXT("Handguard") : TEXT("Pump"));
+		if (!TestTrue(Name + TEXT("parts"), Barrel && Support)) return false;
+		for (const float Pitch : { -60.f, 0.f, 60.f })
+		{
+			Range.Look(Pitch);
+			const FString At = FString::Printf(TEXT(" at pitch %.0f"), Pitch);
+			const FVector Along = (Range.Seen(Barrel->GetComponentLocation() + Barrel->GetUpVector() * 100) - Range.Seen(Barrel->GetComponentLocation())).GetSafeNormal();
+			TestTrue(Name + TEXT("points ahead") + At, FMath::Abs(Along.X) > .995f);
+			const FVector Seen = Range.Seen(Barrel->GetComponentLocation());
+			TestTrue(Name + TEXT("is in view") + At, Seen.X > 30 && FMath::Abs(Seen.Y) < Seen.X * .6f && FMath::Abs(Seen.Z) < Seen.X * .5f);
+			TestTrue(Name + TEXT("left hand on the gun") + At, FVector::Dist(View->GetSocketLocation(TEXT("hand_l")), Support->GetComponentLocation()) < 14);
+			Weapon.SetAiming(true);
+			Range.Run(.5f);
+			const FVector Sights = Range.Seen(Barrel->GetComponentLocation());
+			TestTrue(Name + TEXT("sights centred") + At, FMath::Abs(Sights.Y) < .6f && Sights.Z < -1 && Sights.Z > -8);
+			Weapon.SetAiming(false);
+			Range.Run(.4f);
+		}
+		Range.Look(0);
+
+		auto* Zombie = Range.Zombie(300);
+		if (!TestNotNull(TEXT("Target"), Zombie)) return false;
+		Zombie->SetActorTickEnabled(false);
+		Weapon.SetAiming(true);
+		Range.Run(.4f);
+		int32 Shots = 0;
+		while (Zombie->IsAlive() && Shots < 12)
+		{
+			Range.Controller->SetControlRotation(FRotator::ZeroRotator);
+			Range.Run(.05f);
+			if (Weapon.TryFire()) ++Shots;
+		}
+		TestEqual(Name + TEXT("shots to kill a standard zombie"), Shots, Gun.ShotsToKill);
+		Zombie->Destroy();
+
+		// Held trigger.
+		Inventory.SetLoadedRounds(Id, Gun.Capacity);
+		Range.Run(1.f);
+		Use.PressItemAction(false);
+		Range.Run(1.f);
+		Use.ReleaseItemAction(false);
+		const int32 Fired = Gun.Capacity - Weapon.GetLoadedRounds();
+		TestTrue(Name + FString::Printf(TEXT("fired %d in a second"), Fired), Gun.Magazine.IsNone() ? Fired == 1 : FMath::Abs(Fired - Gun.PerSecond) <= 2);
+		Range.Run(.5f);
+		TestEqual(Name + TEXT("releasing stops"), Gun.Capacity - Weapon.GetLoadedRounds(), Fired);
+		Range.Run(.5f);
+
+		if (Gun.Magazine.IsNone())
+		{
+			Inventory.SetLoadedRounds(Id, 0);
+			const FGuid Far = Range.Add(TEXT("Ammo12Gauge"), Bag, 6);
+			TestFalse(Name + TEXT("shells in the backpack do not count"), Weapon.StartReload());
+			const FGuid Near = Range.Add(TEXT("Ammo12Gauge"), Pocket, 3);
+			TestTrue(Name + TEXT("loads from the pocket"), Weapon.StartReload());
+			Range.Run(.9f);
+			TestEqual(Name + TEXT("one shell at a time"), Weapon.GetLoadedRounds(), 1);
+			Use.PressItemAction(false);
+			Use.ReleaseItemAction(false);
+			TestTrue(Name + TEXT("firing interrupts loading"), !Weapon.IsReloading() && Weapon.GetLoadedRounds() == 0);
+			Range.Run(1.f);
+			Weapon.StartReload();
+			Range.Run(2.f);
+			TestEqual(Name + TEXT("the remaining shells are loaded"), Weapon.GetLoadedRounds(), 2);
+			TestFalse(Name + TEXT("the empty sack is gone"), Range.Get(Near).Item.IsValid());
+			TestEqual(Name + TEXT("the backpack is untouched"), Range.Get(Far).Item.Quantity, 6);
+			continue;
+		}
+		const FGuid Inside = Range.Get(Id).Item.MagazineId;
+		const FGuid Full = Range.Add(Gun.Magazine, Bag);
+		TestEqual(Name + TEXT("a new magazine is empty"), Range.Get(Full).Item.GetRounds(), 0);
+		Inventory.SetLoadedRounds(Full, Gun.Capacity);
+		TestFalse(Name + TEXT("a magazine in the backpack does not count"), Weapon.StartReload());
+		const FGuid Wrong = Range.Find(TEXT("PistolMagazine"));
+		Inventory.SetLoadedRounds(Wrong, 10);
+		TestFalse(Name + TEXT("another gun's magazine does not count"), Weapon.StartReload());
+		TestTrue(Name + TEXT("magazine moved to a pocket"), Use.BeginOpenBackpack(false));
+		Use.Advance(1.f);
+		TestTrue(Name + TEXT("magazine fits a pocket"), Use.Transfer(Full, Pocket));
+		Use.CloseBackpack();
+		const int32 Left = Weapon.GetLoadedRounds();
+		TestTrue(Name + TEXT("reload starts"), Weapon.StartReload());
+		Range.Run(1.f);
+		Weapon.CancelActions();
+		TestTrue(Name + TEXT("an interrupted reload changes nothing"), Weapon.GetLoadedRounds() == Left && Range.Get(Full).Item.GetRounds() == Gun.Capacity);
+		Range.Run(.3f);
+		Weapon.StartReload();
+		Range.Run(3.f);
+		TestEqual(Name + TEXT("reloaded"), Weapon.GetLoadedRounds(), Gun.Capacity);
+		TestTrue(Name + TEXT("magazines traded places"), Range.Get(Id).Item.MagazineId == Full && Range.Get(Inside).PocketId == Pocket && Range.Get(Inside).Item.GetRounds() == Left);
+		TestTrue(Name + TEXT("magazine taken out"), Use.RunMenuAction(Id));
+		Range.Run(.1f);
+		TestTrue(Name + TEXT("no magazine"), Weapon.GetMagazineSize() == 0 && Range.Get(Full).Item.GetRounds() == Gun.Capacity && !Part(TEXT("Magazine"))->IsVisible());
+		TestFalse(Name + TEXT("cannot fire without one"), Weapon.TryFire());
+		Range.Run(.5f);
+		TestTrue(Name + TEXT("put back"), Weapon.StartReload());
+		Range.Run(3.f);
+		TestEqual(Name + TEXT("loaded again"), Weapon.GetLoadedRounds(), Gun.Capacity);
+	}
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInventoryAmmoTest, "Prototype.Inventory.Ammo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FInventoryAmmoTest::RunTest(const FString&)
+{
+	FWeaponRange Range;
+	if (!TestTrue(TEXT("Player ready"), Range.Player && Range.Use && Range.Use->Inventory)) return false;
+	auto& Use = *Range.Use;
+	auto& Inventory = *Use.Inventory;
+	const FName Bag = TEXT("Backpack"), Pocket = UPlayerItemUseComponent::QuickPocketId(2);
+	TestEqual(TEXT("Every ammunition asset loads"), InventoryDemo::AmmoProfiles().Num(), 14);
+	const FGuid Magazine = Range.Find(TEXT("PistolMagazine")), Box = Range.Find(TEXT("AmmoBox9mm"));
+	if (!TestTrue(TEXT("The player starts with a spare magazine and a box"), Magazine.IsValid() && Box.IsValid())) return false;
+	TestEqual(TEXT("The spare starts empty"), Range.Get(Magazine).Item.GetRounds(), 0);
+	TestFalse(TEXT("Nothing to load it with yet"), Use.RunMenuAction(Magazine));
+	TestFalse(TEXT("The closed backpack is out of reach"), Use.RunMenuAction(Box));
+
+	// The real panel: right-click the box, press the button, then the same for the magazine.
+	Use.BeginOpenBackpack(false);
+	Use.Advance(1.f);
+	TStrongObjectPtr<UInventoryInputSettings> Settings(NewObject<UInventoryInputSettings>(GetTransientPackage()));
+	Settings->ResetDefaults();
+	const auto Panel = SNew(SInventoryPanel).Inventory(&Inventory).ItemUse(&Use).Player(Range.Player).Controls(Settings.Get()).SaveControls(false);
+	const FGeometry G = FGeometry::MakeRoot(FVector2D(1540, 940), FSlateLayoutTransform(1));
+	auto Click = [&](FVector2D Point, FKey Key)
+	{
+		const FPointerEvent Event(0, Point, Point, TSet<FKey>(), Key, 0, FModifierKeysState());
+		Panel->OnMouseButtonDown(G, Event);
+		Panel->OnMouseButtonUp(G, Event);
+	};
+	const FVector2D InBag(40, 150), InPocket(500, 270);
+	const FVector2D BoxAt = InBag + Range.Get(Box).Position;
+	Click(BoxAt, EKeys::RightMouseButton);
+	TestEqual(TEXT("Opening the menu changes nothing"), Range.Count(TEXT("AmmoBox9mm")), 1);
+	Click(FVector2D(1000, 900), EKeys::LeftMouseButton);
+	Click(BoxAt + FVector2D(20, 15), EKeys::LeftMouseButton);
+	TestEqual(TEXT("A click elsewhere closed the menu"), Range.Count(TEXT("AmmoBox9mm")), 1);
+	Click(BoxAt, EKeys::RightMouseButton);
+	Click(BoxAt + FVector2D(20, 15), EKeys::LeftMouseButton);
+	TestTrue(TEXT("The box became a sack of 20 in the same place"), Range.Count(TEXT("AmmoBox9mm")) == 0 && Range.Count(TEXT("Ammo9mm")) == 1
+		&& Range.Get(Box).Item.Quantity == 20 && Range.Get(Box).PocketId == Bag);
+	const FInventoryEntry Stored = Range.Get(Magazine);
+	for (int32 Index = 0; Index < 3 && Panel->GetVisibleQuickPocket() != Stored.PocketId; ++Index) Panel->CycleQuickPocket();
+	Click(InPocket + Stored.Position, EKeys::RightMouseButton);
+	Click(InPocket + Stored.Position + FVector2D(20, 15), EKeys::LeftMouseButton);
+	TestEqual(TEXT("Reload fills the magazine"), Range.Get(Magazine).Item.GetRounds(), 10);
+	TestEqual(TEXT("Its rounds left the sack"), Range.Get(Box).Item.Quantity, 10);
+	TestFalse(TEXT("A full magazine takes no more"), Use.RunMenuAction(Magazine));
+
+	// Sacks join up to their limit and never mix.
+	for (const FInventoryEntry& Entry : Inventory.GetEntries())
+		if (Entry.PocketId == Pocket) { FItemInstance Removed; Inventory.RemoveItem(Entry.Item.InstanceId, Removed); }
+	const FGuid Small = Range.Add(TEXT("Ammo9mm"), Pocket, 35), Other = Range.Add(TEXT("Ammo46mm"), Pocket, 5);
+	FInventoryArrangement Merge; Merge.Kind = EInventoryArrangement::Merge; Merge.ItemId = Box; Merge.TargetId = Other;
+	TestFalse(TEXT("Different rounds never mix"), Use.RequestArrangement(Merge));
+	Merge.TargetId = Small;
+	TestTrue(TEXT("The same rounds join"), Use.RequestArrangement(Merge));
+	TestTrue(TEXT("Up to the sack's limit"), Range.Get(Small).Item.Quantity == 40 && Range.Get(Box).Item.Quantity == 5);
+	TestEqual(TEXT("A sack never exceeds its limit"), Inventory.AddRounds(Small, Range.Get(Small).Item.Definition, 5), 0);
+	Inventory.SetLoadedRounds(Magazine, 7);
+	TestTrue(TEXT("Loading uses the smallest sack first"), Use.FillMagazine(Magazine) && Range.Get(Box).Item.Quantity == 2 && Range.Get(Small).Item.Quantity == 40);
+	Use.CloseBackpack();
+	Inventory.SetLoadedRounds(Magazine, 0);
+	TestTrue(TEXT("With the backpack closed only the pockets count"), Use.FillMagazine(Magazine) && Range.Get(Box).Item.Quantity == 2 && Range.Get(Small).Item.Quantity == 30);
+
+	// Dropping and picking up keeps the rounds together, and joins the sack in the pocket first.
+	auto OnFloor = [&](FGuid Id) -> ADroppedItem*
+	{
+		for (TActorIterator<ADroppedItem> It(Range.World); It; ++It) if (IsValid(*It) && It->GetItem().InstanceId == Id) return *It;
+		return nullptr;
+	};
+	if (!TestTrue(TEXT("Sack in hands"), Range.Take(Box))) return false;
+	TestFalse(TEXT("Its model is in the hand"), FPlayerWeaponTestAccess::Parts(*Range.Weapon).IsEmpty());
+	TestTrue(TEXT("Sack dropped"), Use.DropHeld());
+	auto* Floor = OnFloor(Box);
+	if (!TestTrue(TEXT("The floor sack keeps its rounds"), Floor && Floor->GetItem().Quantity == 2)) return false;
+	TestEqual(TEXT("They fit in the pocket sack"), Floor->GiveRounds(&Inventory, Small), 2);
+	TestTrue(TEXT("Nothing is left on the floor or duplicated"), !OnFloor(Box) && Range.Get(Small).Item.Quantity == 32);
+
+	// A held box opened in the hands becomes a held sack.
+	const FGuid Held = Range.Add(TEXT("AmmoBox556mm"), Bag);
+	if (!TestTrue(TEXT("Box in hands"), Range.Take(Held))) return false;
+	TestTrue(TEXT("Opened in the hands"), Use.RunMenuAction(Held));
+	TestTrue(TEXT("The sack stays in the hands"), Use.GetHeldId() == Held && Range.Get(Held).Item.Quantity == 30 && Use.GetHeldName().Contains(TEXT("rounds")));
+	const FGuid Rifle = Range.Add(TEXT("M4Magazine"), Pocket);
+	TestTrue(TEXT("The held sack fills a magazine and is used up"), Use.FillMagazine(Rifle) && !Range.Get(Held).Item.IsValid() && !Use.HasHeldItem());
+
+	// Older saves.
+	FItemInstance Old = Range.Get(Range.Find(TEXT("Pistol"))).Item;
+	Old.Magazine = nullptr; Old.MagazineId.Invalidate(); Old.LoadedRounds = 4;
+	Old.UpdateFromOlderSave(false);
+	TestTrue(TEXT("An old pistol gets a magazine with its rounds"), Old.Magazine && Old.MagazineId.IsValid() && Old.GetRounds() == 4 && Old.GetCapacity() == 10);
+	Old.Magazine = nullptr; Old.LoadedRounds = INDEX_NONE;
+	Old.UpdateFromOlderSave(false);
+	TestEqual(TEXT("An old pistol that never fired is full"), Old.GetRounds(), 10);
+	Old.Magazine = nullptr; Old.MagazineId.Invalidate(); Old.LoadedRounds = 0;
+	Old.UpdateFromOlderSave(true);
+	TestTrue(TEXT("A newer save keeps a gun without a magazine"), !Old.Magazine && Old.GetCapacity() == 0);
+	return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayerHeldItemsTest, "Prototype.Combat.HeldItems",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FPlayerHeldItemsTest::RunTest(const FString&)
@@ -353,5 +626,38 @@ bool FPlayerHeldItemsTest::RunTest(const FString&)
 	TestEqual(TEXT("A finished bandage heals"), Vitals->GetCurrentHealth(), Hurt + 25);
 	TestTrue(TEXT("The used bandage leaves the hand"), FPlayerWeaponTestAccess::Parts(*Range.Weapon).IsEmpty());
 	return !HasAnyErrors();
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInventoryStartWithGunsTest, "Prototype.Inventory.StartWithGuns",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FInventoryStartWithGunsTest::RunTest(const FString&)
+{
+	FWeaponRange Range;
+	if (!TestTrue(TEXT("Player ready"), Range.Player && Range.Use && Range.Use->Inventory)) return false;
+	auto& Inventory = *Range.Use->Inventory;
+	const FName Bag = TEXT("Backpack");
+	auto Count = [&](const UItemDefinition* Definition) { int32 Result = 0; for (const auto& Entry : Inventory.GetEntries()) Result += Entry.Item.Definition == Definition; return Result; };
+	TestFalse(TEXT("Checks never start with the testing guns"), AInventoryTestPile::StartsWithGuns());
+	TestFalse(TEXT("The normal start has no MP7"), Range.Find(TEXT("MP7")).IsValid());
+	const int32 Before = Inventory.GetEntries().Num();
+	const FName Pockets[] = { UPlayerItemUseComponent::QuickPocketId(0), UPlayerItemUseComponent::QuickPocketId(1), UPlayerItemUseComponent::QuickPocketId(2) };
+	TestTrue(TEXT("Everything fits"), AInventoryTestPile::GiveGuns(Inventory, Bag, Pockets));
+	for (const FInventoryItemProfile& Profile : InventoryDemo::AmmoProfiles())
+	{
+		const UItemDefinition* Definition = Profile.Definition;
+		const EAmmoRole Role = Definition->Ammo.Role;
+		TestEqual(Definition->ItemId.ToString(), Count(Definition), Definition->IsGun() ? 1 : Role == EAmmoRole::Magazine || Role == EAmmoRole::Box ? 2 : 0);
+		if (Role != EAmmoRole::Magazine) continue;
+		int32 Rounds = 0;
+		for (const auto& Entry : Inventory.GetEntries()) if (Entry.Item.Definition == Definition)
+		{
+			Rounds += Entry.Item.GetRounds();
+			TestTrue(Definition->ItemId.ToString() + TEXT(" is in a pocket"), UPlayerItemUseComponent::IsQuickPocket(Entry.PocketId));
+		}
+		TestEqual(Definition->ItemId.ToString() + TEXT(": one full, one empty"), Rounds, Definition->Ammo.Capacity);
+	}
+	const int32 After = Inventory.GetEntries().Num();
+	TestEqual(TEXT("Three guns, five magazines and seven boxes were added"), After - Before, 15);
+	TestTrue(TEXT("Running it again adds nothing"), AInventoryTestPile::GiveGuns(Inventory, Bag, Pockets) && Inventory.GetEntries().Num() == After);
+	return true;
 }
 #endif

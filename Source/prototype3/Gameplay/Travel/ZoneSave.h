@@ -50,4 +50,6 @@ public:
 	UPROPERTY() TArray<FBaseDropRecord> Drops;
 	UPROPERTY() bool bDoorOpen = false;
 	UPROPERTY() bool bLampLit = false;
+	/** False in saves made before guns had magazines. Their guns receive one when loaded. */
+	UPROPERTY() bool bMagazines = false;
 };

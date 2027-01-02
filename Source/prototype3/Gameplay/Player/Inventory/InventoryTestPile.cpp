@@ -6,6 +6,8 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
+#include "Algo/StableSort.h"
+#include "Misc/Paths.h"
 
 AInventoryTestPile::AInventoryTestPile()
 {
@@ -39,6 +41,13 @@ bool AInventoryTestPile::SpawnForPlayer(APawn* Player)
 		}
 		FItemInstance Removed; Catalog->RemoveItem(Entry.Item.InstanceId, Removed);
 	}
+	for (const FInventoryItemProfile& Profile : InventoryDemo::AmmoProfiles())
+	{
+		FInventoryItemProfile Existing;
+		if (!Inventory->GetProfile(Profile.Id, Existing)) Inventory->RegisterProfile(Profile);
+		Catalog->RegisterProfile(Profile);
+		Profiles.Add(Profile);
+	}
 	if (Profiles.IsEmpty()) return false;
 	FInventoryPocket Staging; Staging.Id = TEXT("FloorPileStaging");
 	Catalog->AddPocket(Staging);
@@ -47,7 +56,7 @@ bool AInventoryTestPile::SpawnForPlayer(APawn* Player)
 	const FVector Forward = Player->GetActorForwardVector().GetSafeNormal2D();
 	const FVector Right = Player->GetActorRightVector().GetSafeNormal2D();
 	const FVector Center = Feet + Forward * 120 - Right * 70;
-	const int32 Count = FMath::Clamp(ItemCount, 17, 128);
+	const int32 Count = FMath::Clamp(ItemCount, 23, 128);
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(InventoryTestPile), false, Player);
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
@@ -58,7 +67,8 @@ bool AInventoryTestPile::SpawnForPlayer(APawn* Player)
 		FHitResult Floor;
 		if (!GetWorld()->LineTraceSingleByObjectType(Floor, Point+FVector(0,0,120), Point-FVector(0,0,600),
 			FCollisionObjectQueryParams(ECC_WorldStatic), Query) || Floor.bStartPenetrating || Floor.ImpactNormal.Z < .7f) continue;
-		const auto Item = FItemInstance::Create(Profile.Definition);
+		const auto Item = FItemInstance::Create(Profile.Definition,
+			Profile.Definition->Ammo.Role == EAmmoRole::Rounds ? Random.RandRange(4, FMath::Min(12, Profile.Definition->MaxStackSize)) : 1);
 		if (Catalog->AddItem(Item, Profile.Id, Staging.Id, FVector2D(280), 0) != EInventoryResult::Success) continue;
 		FString Error;
 		auto* Dropped = ADroppedItem::DropFromInventory(Catalog, Item.InstanceId, Player, Error);
@@ -73,6 +83,75 @@ bool AInventoryTestPile::SpawnForPlayer(APawn* Player)
 	if (SpawnedItems.Num() != Count)
 		UE_LOG(LogTemp, Warning, TEXT("Inventory test pile created %d of %d items; check nearby static floor and item assets."), SpawnedItems.Num(), Count);
 	return SpawnedItems.Num() == Count;
+}
+
+int32 AInventoryTestPile::DropGunKit(APawn* Player)
+{
+	auto* Inventory = IsValid(Player) ? Player->FindComponentByClass<UInventoryComponent>() : nullptr;
+	if (!Inventory || !Player->GetWorld()) return 0;
+	int32 Dropped = 0, Index = 0;
+	const auto Profiles = InventoryDemo::AmmoProfiles();
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(GunKit), false, Player);
+	for (const FInventoryItemProfile& Profile : Profiles)
+	{
+		FInventoryItemProfile Existing;
+		if (!Inventory->GetProfile(Profile.Id, Existing)) Inventory->RegisterProfile(Profile);
+		// A ring within reach. Anything that would start inside a wall appears at the player's feet instead.
+		const FVector Eye = Player->GetActorLocation();
+		FVector Place = Eye + FRotator(0, Player->GetActorRotation().Yaw + 360.f * Index++ / Profiles.Num(), 0).Vector() * 110;
+		FHitResult Wall;
+		if (Player->GetWorld()->SweepSingleByObjectType(Wall, Eye, Place, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic),
+			FCollisionShape::MakeSphere(20), Query)) Place = Eye + (Place - Eye) * .25f;
+		const int32 Quantity = Profile.Definition->Ammo.Role == EAmmoRole::Rounds ? FMath::Min(10, Profile.Definition->MaxStackSize) : 1;
+		if (ADroppedItem::SpawnWorldItem(Player->GetWorld(), Profile, FTransform(FRotator(0, Index * 47.f, 0), Place), Quantity)) ++Dropped;
+	}
+	return Dropped;
+}
+
+bool AInventoryTestPile::StartsWithGuns()
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	return !GIsAutomationTesting && FPaths::FileExists(FPaths::ProjectSavedDir() / TEXT("StartWithGuns.txt"));
+#endif
+}
+
+bool AInventoryTestPile::GiveGuns(UInventoryComponent& Inventory, FName Backpack, TConstArrayView<FName> QuickPockets)
+{
+	bool bAllFit = true;
+	TArray<FInventoryItemProfile> Profiles = InventoryDemo::AmmoProfiles();
+	// The longest guns go in first, while the backpack still has long gaps.
+	Algo::StableSortBy(Profiles, [](const FInventoryItemProfile& Profile) { return Profile.Definition->IsGun() ? -Profile.Definition->MassKg : 0; });
+	for (const FInventoryItemProfile& Profile : Profiles)
+	{
+		const UItemDefinition& Definition = *Profile.Definition;
+		const bool bMagazine = Definition.Ammo.Role == EAmmoRole::Magazine;
+		if (!Definition.IsGun() && !bMagazine && Definition.Ammo.Role != EAmmoRole::Box) continue;
+		int32 Owned = 0;
+		for (const FInventoryEntry& Entry : Inventory.GetEntries()) Owned += Entry.Item.Definition == Profile.Definition;
+		for (int32 Number = Owned; Number < (Definition.IsGun() ? 1 : 2); ++Number)
+		{
+			const FItemInstance Item = FItemInstance::Create(Profile.Definition);
+			bool bPlaced = false;
+			auto TryPocket = [&](FName Id)
+			{
+				const FInventoryPocket* Pocket = Inventory.GetPockets().FindByPredicate([&](const FInventoryPocket& P) { return P.Id == Id; });
+				if (!Pocket) return;
+				for (const double Angle : { 0., 90. })
+					for (double Y = 0; Y <= Pocket->Size.Y && !bPlaced; Y += 4)
+						for (double X = 0; X <= Pocket->Size.X && !bPlaced; X += 4)
+							bPlaced = Inventory.AddItem(Item, Profile.Id, Id, FVector2D(X, Y), Angle) == EInventoryResult::Success;
+			};
+			// Guns reload from the pockets only, so magazines go there.
+			if (!bMagazine) TryPocket(Backpack);
+			else for (const FName Id : QuickPockets) if (!bPlaced) TryPocket(Id);
+			if (!bPlaced) UE_LOG(LogTemp, Error, TEXT("Testing item %s could not fit in the player inventory."), *Definition.ItemId.ToString());
+			if (bPlaced && bMagazine) Inventory.SetLoadedRounds(Item.InstanceId, Number == 1 ? Definition.Ammo.Capacity : 0);
+			bAllFit &= bPlaced;
+		}
+	}
+	return bAllFit;
 }
 
 void AInventoryTestPile::Tick(float DeltaSeconds)

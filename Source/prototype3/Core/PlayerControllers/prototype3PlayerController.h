@@ -39,6 +39,8 @@ public:
 	UInputAction* GetPrimaryAction();
 	UInputAction* GetSecondaryAction();
 
+	/** Console command for testing: drops every gun, magazine, ammunition box and round type around the player. */
+	UFUNCTION(Exec) void GunKit();
 	/** Temporary local inventory laboratory; its items persist until this controller ends. */
 	void ToggleInventoryDemo(bool bLegacyLab = false, bool bPocketsOnly = false, FName ChestPocket = NAME_None);
 	void CloseInventoryDemo();

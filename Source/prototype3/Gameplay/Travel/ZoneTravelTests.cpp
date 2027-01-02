@@ -192,7 +192,8 @@ bool FZoneRestoreTest::RunTest(const FString&)
 	const FShelterSlot FirstWall = At(K::Edge, 1, 1), SecondWall = At(K::Edge, 1, 3);
 	const FShelterSlot FirstRoof = At(K::Roof, 1, 1), SecondRoof = At(K::Roof, 1, 2);
 	const FShelterSlot DoorSlot = At(K::Edge, 4, 4), LampSlot = At(K::Cell, 3, 1), ChestSlot = At(K::Cell, 0, 1), StockSlot = At(K::Cell, 4, 1);
-	FGuid Held, InChest, Stocked, Dropped, Pistol;
+	FGuid Held, InChest, Stocked, Dropped, Pistol, SpareMagazine, ChestSack, FloorSack;
+	FInventoryEntry PistolBefore;
 	FName ChestPocket;
 	int32 Carried = 0;
 	{
@@ -235,6 +236,25 @@ bool FZoneRestoreTest::RunTest(const FString&)
 		for (const FInventoryEntry& Item : Before.Inventory->GetEntries())
 			if (Item.Item.Definition && Item.Item.Definition->ItemId == TEXT("Pistol")) Pistol = Item.Item.InstanceId;
 		TestTrue(TEXT("Carried pistol is partly loaded"), Before.Inventory->SetLoadedRounds(Pistol, 4));
+		// Ammunition in a pocket, in the chest and on the floor of the base.
+		for (const FInventoryEntry& Item : Before.Inventory->GetEntries())
+			if (Item.Item.Definition->ItemId == TEXT("PistolMagazine")) SpareMagazine = Item.Item.InstanceId;
+		TestTrue(TEXT("Spare magazine is partly loaded"), Before.Inventory->SetLoadedRounds(SpareMagazine, 6));
+		Before.Inventory->GetItem(Pistol, PistolBefore);
+		for (const FInventoryItemProfile& Profile : InventoryDemo::AmmoProfiles())
+		{
+			const FItemInstance Sack = FItemInstance::Create(Profile.Definition, FMath::Min(7, Profile.Definition->MaxStackSize));
+			if (Profile.Definition->ItemId == TEXT("Ammo46mm"))
+			{
+				ChestSack = Sack.InstanceId;
+				TestEqual(TEXT("Sack goes in chest"), Before.Inventory->AddItem(Sack, Profile.Id, ChestPocket, FVector2D(60, 60), 0), EInventoryResult::Success);
+			}
+			if (Profile.Definition->ItemId == TEXT("Ammo12Gauge"))
+			{
+				auto* Shells = ADroppedItem::SpawnWorldItem(Before.World, Profile, FTransform(FVector(900, -200, 50)), 7);
+				if (TestNotNull(TEXT("Loose shells"), Shells)) FloorSack = Shells->GetItem().InstanceId;
+			}
+		}
 		Before.Vitals->ApplyDamage(40, false);
 		Before.Vitals->RefreshStamina(50);
 		Carried = Before.Inventory->GetEntries().Num();
@@ -260,6 +280,9 @@ bool FZoneRestoreTest::RunTest(const FString&)
 		FInventoryEntry Entry;
 		TestTrue(TEXT("Chest keeps its item and angle"), After.Inventory->GetItem(InChest, Entry) && Entry.PocketId == ChestPocket && Entry.AngleDegrees == 30);
 		TestTrue(TEXT("Pistol keeps its rounds"), After.Inventory->GetItem(Pistol, Entry) && Entry.Item.LoadedRounds == 4);
+		TestTrue(TEXT("Pistol keeps its magazine"), Entry.Item.Magazine && Entry.Item.MagazineId == PistolBefore.Item.MagazineId);
+		TestTrue(TEXT("Spare magazine keeps its rounds"), After.Inventory->GetItem(SpareMagazine, Entry) && Entry.Item.GetRounds() == 6);
+		TestTrue(TEXT("Chest keeps its sack of rounds"), After.Inventory->GetItem(ChestSack, Entry) && Entry.Item.Quantity == 7 && Entry.PocketId == ChestPocket);
 		TestTrue(TEXT("Chest owns its restored storage"), Chest && Chest->GetStoragePocket() == ChestPocket && !Chest->CanRemove());
 		TestEqual(TEXT("Carried items are not duplicated"), After.Inventory->GetEntries().Num(), Carried);
 		TestTrue(TEXT("Looted backpack is still held"), After.Use->GetHeldId() == Held && After.Inventory->GetItem(Held, Entry) && After.Inventory->IsReserved(Held));
@@ -267,8 +290,13 @@ bool FZoneRestoreTest::RunTest(const FString&)
 		TestTrue(TEXT("The water effect continues"), FMath::IsNearlyEqual(After.Vitals->GetStaminaEaseSeconds(), 50.f, 2.f));
 		TSet<FGuid> World;
 		int32 Count = 0;
-		for (TActorIterator<ADroppedItem> It(After.World); It; ++It) { World.Add(It->GetItem().InstanceId); ++Count; }
-		TestEqual(TEXT("Exactly the stock and the loose drop exist"), Count, 2);
+		for (TActorIterator<ADroppedItem> It(After.World); It; ++It)
+		{
+			World.Add(It->GetItem().InstanceId); ++Count;
+			if (It->GetItem().InstanceId == FloorSack) TestEqual(TEXT("Loose shells keep their number"), It->GetItem().Quantity, 7);
+		}
+		TestTrue(TEXT("Loose shells return"), World.Contains(FloorSack));
+		TestEqual(TEXT("Exactly the stock and the loose drops exist"), Count, 3);
 		TestTrue(TEXT("World items keep their identity"), World.Contains(Stocked) && World.Contains(Dropped));
 
 		// Ending Play destroys the controller before the world announces its shutdown.

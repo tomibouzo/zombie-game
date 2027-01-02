@@ -42,7 +42,22 @@ const FPlaceholder Placeholders[] = {
 	{TEXT("Flashlight"), FVector(6, 6, 20), true, FLinearColor(0.9f, 0.22f, 0.02f), FRotator(0, 0, 90)},
 	{TEXT("Jacket"), FVector(46, 35, 5), false, FLinearColor(0.2f, 0.35f, 0.08f)},
 	{TEXT("SmallBackpack"), FVector(30, 20, 40), false, FLinearColor(0.5f, 0.12f, 0.05f)},
-	{TEXT("ScrapMetal"), FVector(20, 14, 2), false, FLinearColor(0.2f, 0.23f, 0.28f)}
+	{TEXT("ScrapMetal"), FVector(20, 14, 2), false, FLinearColor(0.2f, 0.23f, 0.28f)},
+	// Guns are near black: in the dark only the outline tells them apart.
+	{TEXT("MP7"), FVector(42, 4.4, 25), false, FLinearColor(.016f, .017f, .019f), FRotator(0, 0, 90)},
+	{TEXT("M4"), FVector(84, 5, 27), false, FLinearColor(.02f, .021f, .022f), FRotator(0, 0, 90)},
+	{TEXT("PumpShotgun"), FVector(91, 5, 15.7), false, FLinearColor(.018f, .019f, .021f), FRotator(0, 0, 90)},
+	{TEXT("PistolMagazine"), FVector(3.4, 2.4, 11), false, FLinearColor(.03f, .032f, .036f), FRotator(0, 0, 90)},
+	{TEXT("MP7Magazine"), FVector(3.4, 2.4, 17), false, FLinearColor(.03f, .032f, .036f), FRotator(0, 0, 90)},
+	{TEXT("M4Magazine"), FVector(6.5, 2.6, 18), false, FLinearColor(.045f, .047f, .05f), FRotator(0, 0, 90)},
+	{TEXT("AmmoBox9mm"), FVector(11, 7, 5), false, FLinearColor(.16f, .11f, .05f)},
+	{TEXT("AmmoBox46mm"), FVector(12, 7, 5), false, FLinearColor(.09f, .1f, .12f)},
+	{TEXT("AmmoBox556mm"), FVector(14, 8, 6), false, FLinearColor(.05f, .08f, .03f)},
+	{TEXT("AmmoBox12Gauge"), FVector(15, 9, 7), false, FLinearColor(.16f, .015f, .012f)},
+	{TEXT("Ammo9mm"), FVector(9, 9, 10), false, FLinearColor(.17f, .13f, .08f)},
+	{TEXT("Ammo46mm"), FVector(9, 9, 10), false, FLinearColor(.13f, .12f, .1f)},
+	{TEXT("Ammo556mm"), FVector(9, 9, 10), false, FLinearColor(.11f, .12f, .06f)},
+	{TEXT("Ammo12Gauge"), FVector(9, 9, 10), false, FLinearColor(.16f, .09f, .06f)}
 };
 const FPlaceholder* FindPlaceholder(FName Id)
 {
@@ -102,9 +117,11 @@ bool ADroppedItem::Initialize(const FItemInstance& InItem, FName ProfileId)
 	Item = InItem;
 	InventoryProfileId = ProfileId;
 	Body->SetBoxExtent(Spec->RestingSize() * 0.5);
-	Label->SetText(InItem.Definition->DisplayName);
+	Label->SetText(FText::FromString(InItem.GetLabel()));
 	Label->SetRelativeLocation(FVector(0, 0, Spec->RestingSize().Z * 0.5 + 7));
-	return !AddModel(this, Body, NAME_None, Spec->Id, FTransform(Spec->RestingRotation)).IsEmpty();
+	const auto Parts = AddModel(this, Body, NAME_None, Spec->Id, FTransform(Spec->RestingRotation));
+	if (auto* Magazine = FindPart(Parts, TEXT("Magazine")); Magazine && Item.Definition->IsGun()) Magazine->SetVisibility(Item.Magazine != nullptr);
+	return !Parts.IsEmpty();
 }
 
 TArray<UStaticMeshComponent*> ADroppedItem::AddModel(AActor* Owner, USceneComponent* Parent, FName Socket, FName ItemId, const FTransform& Offset)
@@ -113,7 +130,7 @@ TArray<UStaticMeshComponent*> ADroppedItem::AddModel(AActor* Owner, USceneCompon
 	const FPlaceholder* Spec = FindPlaceholder(ItemId);
 	const auto* Shared = GetDefault<ADroppedItem>();
 	if (!Owner || !Parent || !Spec || !Shared->CubeMesh || !Shared->CylinderMesh || !Shared->PlaceholderMaterial) return Parts;
-	auto Part = [&](const TCHAR* Name, FVector Size, FVector Position, bool bCylinder = false, TOptional<FLinearColor> Color = {})
+	auto Part = [&](const TCHAR* Name, FVector Size, FVector Position, bool bCylinder = false, TOptional<FLinearColor> Color = {}, FRotator Turn = FRotator::ZeroRotator)
 	{
 		auto* Mesh = NewObject<UStaticMeshComponent>(Owner, MakeUniqueObjectName(Owner, UStaticMeshComponent::StaticClass(), Name));
 		Owner->AddInstanceComponent(Mesh);
@@ -122,7 +139,7 @@ TArray<UStaticMeshComponent*> ADroppedItem::AddModel(AActor* Owner, USceneCompon
 		auto* Material = UMaterialInstanceDynamic::Create(Shared->PlaceholderMaterial, Mesh);
 		Material->SetVectorParameterValue(TEXT("Color"), Color.Get(Spec->Color));
 		Mesh->SetMaterial(0, Material);
-		Mesh->SetRelativeTransform(FTransform(FQuat::Identity, Position, Size / 100.0) * Offset);
+		Mesh->SetRelativeTransform(FTransform(Turn, Position, Size / 100.0) * Offset);
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Mesh->SetCanEverAffectNavigation(false);
 		Parts.Add(Mesh);
@@ -167,9 +184,73 @@ TArray<UStaticMeshComponent*> ADroppedItem::AddModel(AActor* Owner, USceneCompon
 		Part(TEXT("Core"), FVector(2.4, 2.4, 4.05), FVector(-2, 0, 0), true, FLinearColor(.25f, .2f, .14f));
 		Part(TEXT("Tail"), FVector(5, .5, 3.8), FVector(.5, 3.7, 0));
 	}
+	else if (Id == TEXT("MP7"))
+	{
+		// Short and boxy, with the magazine through the grip and a folding grip in front.
+		Part(TEXT("Receiver"), FVector(33, 4.4, 6.5), FVector(-3.5, 0, 7));
+		Part(TEXT("Barrel"), FVector(2.2, 2.2, 8), FVector(17, 0, 7.3), true, {}, FRotator(90, 0, 0));
+		Part(TEXT("Butt"), FVector(2, 4, 9), FVector(-20, 0, 6.5));
+		Part(TEXT("RearSightLeft"), FVector(1.6, .5, 2.2), FVector(-10, -1, 11.3));
+		Part(TEXT("RearSightRight"), FVector(1.6, .5, 2.2), FVector(-10, 1, 11.3));
+		Part(TEXT("FrontSight"), FVector(1.2, .8, 2.2), FVector(10, 0, 11.3));
+		Part(TEXT("Grip"), FVector(4.4, 3.6, 10), FVector(-4, 0, -1));
+		Part(TEXT("Magazine"), FVector(3.4, 2.4, 8), FVector(-4, 0, -8.5));
+		Part(TEXT("Foregrip"), FVector(2.6, 2.8, 8), FVector(9, 0, 0));
+	}
+	else if (Id == TEXT("M4"))
+	{
+		Part(TEXT("Receiver"), FVector(21, 4, 7), FVector(-8.9, 0, 6.4));
+		Part(TEXT("StockTube"), FVector(3, 3, 10), FVector(-23.9, 0, 7.4), true, {}, FRotator(90, 0, 0));
+		Part(TEXT("Stock"), FVector(13, 3.6, 11), FVector(-35.4, 0, 4.9));
+		Part(TEXT("Grip"), FVector(4, 3.4, 10), FVector(-16.4, 0, -1.6), false, {}, FRotator(-14, 0, 0));
+		Part(TEXT("Magazine"), FVector(6, 2.6, 15), FVector(-3, 0, -4.6), false, {}, FRotator(10, 0, 0));
+		Part(TEXT("Handguard"), FVector(5, 5, 20), FVector(11.6, 0, 7), true, {}, FRotator(90, 0, 0));
+		Part(TEXT("Barrel"), FVector(1.8, 1.8, 18), FVector(30.6, 0, 7.2), true, {}, FRotator(90, 0, 0));
+		Part(TEXT("FlashHider"), FVector(2.6, 2.6, 3.5), FVector(40.1, 0, 7.2), true, {}, FRotator(90, 0, 0));
+		Part(TEXT("FrontSight"), FVector(1.2, 1, 6), FVector(23.1, 0, 10.4));
+		Part(TEXT("RearSightLeft"), FVector(2, .5, 2.8), FVector(-14.9, -1, 11.9));
+		Part(TEXT("RearSightRight"), FVector(2, .5, 2.8), FVector(-14.9, 1, 11.9));
+		Part(TEXT("Rail"), FVector(18, 2, 1), FVector(-8.9, 0, 10.4));
+	}
+	else if (Id == TEXT("PumpShotgun"))
+	{
+		const FLinearColor Wood(.035f, .016f, .008f);
+		Part(TEXT("Receiver"), FVector(16, 4.4, 7), FVector(-6.5, 0, 3.2));
+		Part(TEXT("Wrist"), FVector(11, 3.4, 5), FVector(-18, 0, .6), false, Wood, FRotator(14, 0, 0));
+		Part(TEXT("Stock"), FVector(22, 4, 9), FVector(-32.3, 0, -2), false, Wood, FRotator(5, 0, 0));
+		Part(TEXT("Barrel"), FVector(2.4, 2.4, 46), FVector(24.5, 0, 5.4), true, {}, FRotator(90, 0, 0));
+		Part(TEXT("Tube"), FVector(2.4, 2.4, 36), FVector(19.5, 0, 2.4), true, {}, FRotator(90, 0, 0));
+		Part(TEXT("Pump"), FVector(4.8, 5, 14), PumpRest(), true, Wood, FRotator(90, 0, 0));
+		Part(TEXT("Bead"), FVector(1, .8, 1.2), FVector(45.5, 0, 7.2));
+	}
+	else if (Id.ToString().StartsWith(TEXT("AmmoBox")))
+	{
+		Part(TEXT("Box"), Spec->Size, FVector::ZeroVector);
+		Part(TEXT("Lid"), FVector(Spec->Size.X + .3, Spec->Size.Y + .3, 1.2), FVector(0, 0, Spec->Size.Z * .5 - .5), false, Spec->Color * .6f);
+		Part(TEXT("Mark"), FVector(Spec->Size.X * .5, Spec->Size.Y + .4, 1.6), FVector(0, 0, -.6), false, FLinearColor(.24f, .22f, .17f));
+	}
+	else if (Id.ToString().StartsWith(TEXT("Ammo")))
+	{
+		// A cloth sack, open at the top, with a few rounds showing.
+		const bool bShells = Id == TEXT("Ammo12Gauge");
+		const FLinearColor Round = bShells ? FLinearColor(.2f, .015f, .012f) : FLinearColor(.22f, .15f, .05f);
+		const float Width = bShells ? 1.9f : Id == TEXT("Ammo9mm") ? 1.1f : .8f;
+		Part(TEXT("Sack"), FVector(9, 9, 5), FVector(0, 0, -2.5), true);
+		Part(TEXT("Shoulder"), FVector(7, 7, 2.4), FVector(0, 0, 1), true);
+		Part(TEXT("Mouth"), FVector(5.4, 5.4, 1.4), FVector(0, 0, 2.7), true, Spec->Color * .6f);
+		Part(TEXT("RoundA"), FVector(Width, Width, 3), FVector(1.1, .6, 3.5), true, Round, FRotator(14, 0, 10));
+		Part(TEXT("RoundB"), FVector(Width, Width, 3), FVector(-1.2, .4, 3.4), true, Round, FRotator(-16, 0, -8));
+		Part(TEXT("RoundC"), FVector(Width, Width, 3), FVector(.1, -1.2, 3.3), true, Round, FRotator(0, 0, 18));
+	}
 	else Part(TEXT("Placeholder"), Spec->Size, FVector::ZeroVector, Spec->bCylinder);
 	for (UStaticMeshComponent* Mesh : Parts) Mesh->RegisterComponent();
 	return Parts;
+}
+
+UStaticMeshComponent* ADroppedItem::FindPart(const TArray<UStaticMeshComponent*>& Parts, const TCHAR* Name)
+{
+	for (UStaticMeshComponent* Part : Parts) if (Part && Part->GetName().StartsWith(Name)) return Part;
+	return nullptr;
 }
 
 bool ADroppedItem::HasWorldRepresentation(const FItemInstance& Value)
@@ -184,10 +265,10 @@ bool ADroppedItem::GetWorldHalfExtent(const UItemDefinition* Definition, FVector
 	return Spec != nullptr;
 }
 
-ADroppedItem* ADroppedItem::SpawnWorldItem(UWorld* World, const FInventoryItemProfile& Profile, const FTransform& Transform)
+ADroppedItem* ADroppedItem::SpawnWorldItem(UWorld* World, const FInventoryItemProfile& Profile, const FTransform& Transform, int32 Quantity)
 {
 	if (!World || Profile.Id.IsNone() || !Profile.Definition || !Profile.Definition->IsValidDefinition()) return nullptr;
-	return RestoreWorldItem(World, FItemInstance::Create(Profile.Definition), Profile.Id, Transform);
+	return RestoreWorldItem(World, FItemInstance::Create(Profile.Definition, Quantity), Profile.Id, Transform);
 }
 
 ADroppedItem* ADroppedItem::RestoreWorldItem(UWorld* World, const FItemInstance& NewItem, FName ProfileId, const FTransform& Transform)
@@ -200,7 +281,7 @@ ADroppedItem* ADroppedItem::RestoreWorldItem(UWorld* World, const FItemInstance&
 	if (!Dropped->Initialize(NewItem, ProfileId)) { Dropped->Destroy(); return nullptr; }
 	Dropped->FinishSpawning(Transform);
 	if (!IsValid(Dropped)) return nullptr;
-	Dropped->Body->SetMassOverrideInKg(NAME_None, FMath::Max(.01f, NewItem.Definition->MassKg));
+	Dropped->Body->SetMassOverrideInKg(NAME_None, FMath::Max(.01, NewItem.Definition->MassKg * NewItem.Quantity));
 	Dropped->Body->SetSimulatePhysics(true);
 	if (!Dropped->Body->IsSimulatingPhysics()) { Dropped->Destroy(); return nullptr; }
 	return Dropped;
@@ -276,7 +357,7 @@ bool ADroppedItem::CanInteract(const AActor* InteractingActor) const
 FText ADroppedItem::GetInteractionPrompt(const AActor* InteractingActor) const
 {
 	return Item.IsValid()
-		? FText::Format(NSLOCTEXT("Interaction", "Pickup", "Pick up {0}"), Item.Definition->DisplayName)
+		? FText::Format(NSLOCTEXT("Interaction", "Pickup", "Pick up {0}"), FText::FromString(Item.GetLabel()))
 		: FText::GetEmpty();
 }
 
@@ -344,6 +425,18 @@ void ADroppedItem::CancelStagedPickUp(UInventoryComponent* Inventory)
 	FItemInstance Removed;
 	Inventory->RemoveItem(Item.InstanceId, Removed, true);
 	bStagedPickUp = bTransferring = false;
+}
+
+int32 ADroppedItem::GiveRounds(UInventoryComponent* Inventory, FGuid Sack)
+{
+	if (!IsValid(Inventory) || bTransferring || !Item.IsValid() || Item.Definition->Ammo.Role != EAmmoRole::Rounds) return 0;
+	bTransferring = true;
+	const int32 Given = Inventory->AddRounds(Sack, Item.Definition, Item.Quantity);
+	Item.Quantity -= Given;
+	if (Item.Quantity <= 0) { bStagedPickUp = true; FinishStagedPickUp(); return Given; }
+	bTransferring = false;
+	Label->SetText(FText::FromString(Item.GetLabel()));
+	return Given;
 }
 
 bool ADroppedItem::DropAtFeet(APawn* Player, FString& Error)
