@@ -14,9 +14,15 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Core/Characters/prototype3Character.h"
+#include "Kismet/GameplayStatics.h"
+#include "Perception/AISense_Hearing.h"
+#include "Sound/SoundBase.h"
 
 namespace
 {
+// TEMPORARY until the stealth rework: multiplies each zombie's hearing radius (700 cm gives about 15 m).
+constexpr float ThrownImpactLoudness = 2.2f;
 // Provisional centimetres, deliberately independent of the inventory's logical silhouettes.
 struct FPlaceholder
 {
@@ -84,6 +90,8 @@ ADroppedItem::ADroppedItem()
 	CylinderMesh = Cylinder.Object;
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	PlaceholderMaterial = Material.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> Impact(TEXT("/Game/Items/Audio/S_ScrapMetal_Impact.S_ScrapMetal_Impact"));
+	ImpactSound = Impact.Object;
 }
 
 bool ADroppedItem::Initialize(const FItemInstance& InItem, FName ProfileId)
@@ -338,6 +346,30 @@ bool ADroppedItem::DropAtFeet(APawn* Player, FString& Error)
 	Body->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 	Body->WakeAllRigidBodies();
 	return true;
+}
+
+void ADroppedItem::Throw(APawn* Thrower, const FVector& Start, const FVector& Velocity)
+{
+	ThrownBy = Thrower;
+	Body->SetNotifyRigidBodyCollision(true);
+	Body->OnComponentHit.AddUniqueDynamic(this, &ADroppedItem::Landed);
+	SetActorLocation(Start, false, nullptr, ETeleportType::TeleportPhysics);
+	Body->SetPhysicsLinearVelocity(Velocity);
+	Body->SetPhysicsAngularVelocityInDegrees(GetActorRightVector() * 540.f);
+}
+
+void ADroppedItem::Landed(UPrimitiveComponent*, AActor*, UPrimitiveComponent*, FVector, const FHitResult& Hit)
+{
+	APawn* Thrower = ThrownBy.Get();
+	ThrownBy.Reset();
+	Body->SetNotifyRigidBodyCollision(false);
+	Body->OnComponentHit.RemoveDynamic(this, &ADroppedItem::Landed);
+	if (!Thrower) return;
+	if (ImpactSound) UGameplayStatics::PlaySoundAtLocation(this, ImpactSound, GetActorLocation());
+	// Zombies only follow sounds the player caused, so the thrower is the source and this spot is the place.
+	const auto* Player = Cast<Aprototype3Character>(Thrower);
+	if (!Player || !Player->IsDebugInvisibleToZombies())
+		UAISense_Hearing::ReportNoiseEvent(this, GetActorLocation(), ThrownImpactLoudness, Thrower, 0, TEXT("ThrownItem"));
 }
 
 void ADroppedItem::Tick(float DeltaSeconds)

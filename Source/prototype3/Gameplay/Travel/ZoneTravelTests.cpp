@@ -236,6 +236,7 @@ bool FZoneRestoreTest::RunTest(const FString&)
 			if (Item.Item.Definition && Item.Item.Definition->ItemId == TEXT("Pistol")) Pistol = Item.Item.InstanceId;
 		TestTrue(TEXT("Carried pistol is partly loaded"), Before.Inventory->SetLoadedRounds(Pistol, 4));
 		Before.Vitals->ApplyDamage(40, false);
+		Before.Vitals->RefreshStamina(50);
 		Carried = Before.Inventory->GetEntries().Num();
 		FZoneTravelTestAccess::UseSlot(Before.Travel, 0);
 		if (!TestTrue(TEXT("Write the slot to disk"), FZoneTravelTestAccess::Save(Before.Travel))) return false;
@@ -263,6 +264,7 @@ bool FZoneRestoreTest::RunTest(const FString&)
 		TestEqual(TEXT("Carried items are not duplicated"), After.Inventory->GetEntries().Num(), Carried);
 		TestTrue(TEXT("Looted backpack is still held"), After.Use->GetHeldId() == Held && After.Inventory->GetItem(Held, Entry) && After.Inventory->IsReserved(Held));
 		TestEqual(TEXT("Health"), After.Vitals->GetCurrentHealth(), 60.f);
+		TestTrue(TEXT("The water effect continues"), FMath::IsNearlyEqual(After.Vitals->GetStaminaEaseSeconds(), 50.f, 2.f));
 		TSet<FGuid> World;
 		int32 Count = 0;
 		for (TActorIterator<ADroppedItem> It(After.World); It; ++It) { World.Add(It->GetItem().InstanceId); ++Count; }

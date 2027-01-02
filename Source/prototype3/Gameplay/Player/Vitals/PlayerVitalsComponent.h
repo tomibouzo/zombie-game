@@ -37,6 +37,12 @@ public:
 	/** Drains a continuous stamina amount. Reaching zero enables the exhaustion lock. */
 	bool DrainStamina(float Amount);
 
+	/** Refills stamina, ends exhaustion, and makes running and sprinting cost less for a while. */
+	void RefreshStamina(float EaseSeconds);
+
+	/** Seconds left of the cheaper running and sprinting. */
+	float GetStaminaEaseSeconds() const;
+
 	/** Recovers stamina for this frame, respecting the delay and exhaustion threshold. */
 	bool RecoverStamina(float DeltaSeconds, float RecoveryMultiplier = 1.0f);
 
@@ -77,8 +83,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Player|Vitals")
 	FPlayerDiedDelegate OnDeath;
 
-	void RestoreVitals(float Health, float Stamina, bool bExhausted)
+	void RestoreVitals(float Health, float Stamina, bool bExhausted, float EaseSeconds = 0.f)
 	{
+		SetStaminaEase(EaseSeconds);
 		CurrentHealth = FMath::Clamp(Health, 0.f, MaxHealth);
 		CurrentStamina = FMath::Clamp(Stamina, 0.f, MaxStamina);
 		bStaminaExhausted = bExhausted;
@@ -89,6 +96,7 @@ public:
 private:
 	void BroadcastHealthChanged();
 	void BroadcastStaminaChanged();
+	void SetStaminaEase(float Seconds);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Player|Vitals", meta=(AllowPrivateAccess="true"))
 	float MaxHealth = 100.0f;
@@ -105,5 +113,7 @@ private:
 	float StaminaRecoveryPerSecond = 50.0f;
 	float ExhaustionRecoveryFraction = 0.25f;
 	double StaminaRecoveryResumeTime = 0.0;
+	/** World time, so it stands still while the game is paused. */
+	double StaminaEaseEndTime = 0.0;
 	bool bStaminaExhausted = false;
 };

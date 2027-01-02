@@ -14,7 +14,9 @@ bool FZoneSaveIdentityTest::RunTest(const FString& Parameters)
 {
 	auto* Before = NewObject<UZoneSave>();
 	Before->Version = 1;
+	TestEqual(TEXT("A save without water data has no effect to restore"), Before->StaminaEaseSeconds, 0.f);
 	Before->Health = 37.f;
+	Before->StaminaEaseSeconds = 42.f;
 	Before->Held = FGuid::NewGuid();
 	auto& HeldEntry = Before->Entries.AddDefaulted_GetRef();
 	HeldEntry.PocketId = TEXT("Hands");
@@ -42,6 +44,7 @@ bool FZoneSaveIdentityTest::RunTest(const FString& Parameters)
 		|| !TestEqual(TEXT("Loose drop count"), After->Drops.Num(), 1)) return false;
 	TestEqual(TEXT("Version"), After->Version, 1);
 	TestEqual(TEXT("Health"), After->Health, 37.f);
+	TestEqual(TEXT("Water effect"), After->StaminaEaseSeconds, 42.f);
 	TestTrue(TEXT("Held identity"), After->Held == Before->Held && After->Held == After->Entries[0].Item.InstanceId);
 	TestTrue(TEXT("Chest ownership"), After->Pieces[0].ChestPocket == Chest.ChestPocket &&
 		After->Entries[1].PocketId == Chest.ChestPocket && After->Entries[1].Item.InstanceId == Stored.Item.InstanceId);

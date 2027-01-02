@@ -134,9 +134,12 @@ bool FQuickItemHoldTest::RunTest(const FString&)
 	Use->ReleaseQuickItem(0);
 	Use->PressQuickItem(1); Use->ReleaseQuickItem(1);
 	const FGuid Food = Use->GetHeldId();
-	Use->PressQuickItem(1); Use->Advance(5); Use->ReleaseQuickItem(1);
+	Use->PressQuickItem(1); Use->ReleaseQuickItem(1);
 	TestEqual(TEXT("Repeated key stays on the named food item"),Use->GetHeldId(),Food);
-	TestEqual(TEXT("Unimplemented food effect cannot consume"),F.Inventory->GetEntries().Num(),Count-1);
+	TestEqual(TEXT("Tapping never eats"),F.Inventory->GetEntries().Num(),Count-1);
+	Use->PressQuickItem(1); Use->Advance(Use->QuickUseHoldSeconds + 4.1f); Use->ReleaseQuickItem(1);
+	TestEqual(TEXT("Holding eats exactly one"),F.Inventory->GetEntries().Num(),Count-2);
+	TestEqual(TEXT("Food heals through the quick key"),Vitals->GetCurrentHealth(),89.f);
 	Use->PressQuickItem(2); Use->ReleaseQuickItem(2);
 	FInventoryEntry Water;
 	TestTrue(TEXT("Water key selects its fixed type"),F.Inventory->GetItem(Use->GetHeldId(),Water) && Water.Item.Definition->ItemId==TEXT("WaterBottle"));

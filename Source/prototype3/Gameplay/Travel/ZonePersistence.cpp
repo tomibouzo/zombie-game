@@ -50,6 +50,7 @@ UZoneSave* UZoneTravelComponent::Capture()
 	Data->Health = Vitals->GetCurrentHealth();
 	Data->Stamina = Vitals->GetCurrentStamina();
 	Data->bExhausted = Vitals->IsStaminaExhausted();
+	Data->StaminaEaseSeconds = Vitals->GetStaminaEaseSeconds();
 
 	for (const auto& Placement : Area->GetModel().Placements)
 	{
@@ -181,7 +182,7 @@ bool UZoneTravelComponent::Restore(const UZoneSave& Data)
 	Use->HeldLightItem = Data.Held;
 	Use->UpdateVisual();
 	Inventory->OnInventoryChanged.Broadcast();
-	Vitals->RestoreVitals(Data.Health, Data.Stamina, Data.bExhausted);
+	Vitals->RestoreVitals(Data.Health, Data.Stamina, Data.bExhausted, Data.StaminaEaseSeconds);
 	for (const auto& Record : Data.Pieces)
 	{
 		auto* Piece = Area->GetPieceAt(Record.Placement.Slot);

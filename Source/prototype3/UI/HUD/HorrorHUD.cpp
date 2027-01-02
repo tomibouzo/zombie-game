@@ -5,6 +5,7 @@
 #include "Core/PlayerControllers/prototype3PlayerController.h"
 #include "Core/Settings/PrototypeDebugSettings.h"
 #include "Gameplay/Player/Inventory/PlayerItemUseComponent.h"
+#include "Gameplay/Player/Vitals/PlayerVitalsComponent.h"
 #include "Gameplay/Combat/Weapons/PlayerWeaponComponent.h"
 #include "Gameplay/Player/Interaction/PlayerInteractionComponent.h"
 #include "Engine/Canvas.h"
@@ -42,7 +43,10 @@ void AHorrorHUD::DrawHUD()
 	};
 
 	DrawBar(X, HealthY, PlayerCharacter->GetHealthPercent(), FLinearColor(0.80f, 0.05f, 0.05f, 1.0f));
-	DrawBar(X, StaminaY, PlayerCharacter->GetStaminaPercent(), FLinearColor(0.04f, 0.32f, 0.95f, 1.0f));
+	// Paler while water makes running and sprinting cheaper.
+	const auto* Vitals = PlayerCharacter->FindComponentByClass<UPlayerVitalsComponent>();
+	const bool bEased = Vitals && Vitals->GetStaminaEaseSeconds() > 0.0f;
+	DrawBar(X, StaminaY, PlayerCharacter->GetStaminaPercent(), bEased ? FLinearColor(0.35f, 0.62f, 0.85f, 1.0f) : FLinearColor(0.04f, 0.32f, 0.95f, 1.0f));
 
 	const auto* Controller = Cast<Aprototype3PlayerController>(PlayerOwner);
 	if (const auto* Build = Controller ? Controller->GetBuildComponent() : nullptr; Build && Build->IsActive() && !PlayerOwner->IsPaused())
@@ -107,6 +111,20 @@ void AHorrorHUD::DrawHUD()
 		const float Left = Canvas->SizeX - 48.f - Width, Top = Canvas->SizeY - 48.f - Height;
 		DrawRect(FLinearColor(.02f, .02f, .02f, .85f), Left - 12.f, Top - 8.f, Width + 24.f, Height + 16.f);
 		DrawText(Ammo, Rounds > 0 ? FLinearColor(.85f, .85f, .82f) : FLinearColor(.75f, .12f, .1f), Left, Top, GEngine->GetMediumFont());
+	}
+	const FString Message = Use->IsUsing() ? TEXT("Using ") + Use->GetHeldName().ToLower() : Use->GetNotice();
+	if (!Message.IsEmpty())
+	{
+		const float Middle = Canvas->SizeX * .5f, Top = Canvas->SizeY * .5f + 54.f;
+		float Width, Height;
+		GetTextSize(Message, Width, Height, GEngine->GetSmallFont());
+		DrawText(Message, FLinearColor(.85f, .85f, .82f), Middle - Width * .5f, Top, GEngine->GetSmallFont());
+		if (Use->IsUsing())
+		{
+			constexpr float UseWidth = 180.f;
+			DrawRect(FLinearColor(.02f, .02f, .02f, .85f), Middle - UseWidth * .5f - 2.f, Top + Height + 4.f, UseWidth + 4.f, 10.f);
+			DrawRect(FLinearColor(.7f, .68f, .6f), Middle - UseWidth * .5f, Top + Height + 6.f, UseWidth * Use->GetProgress(), 6.f);
+		}
 	}
 	if (Use->IsPickupBlockedNoticeVisible())
 	{

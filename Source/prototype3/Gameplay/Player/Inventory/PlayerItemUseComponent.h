@@ -43,6 +43,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Prototype", meta=(ClampMin="0.01")) float QuickBackpackOpenSeconds = .5f;
 	UPROPERTY(EditAnywhere, Category="Prototype", meta=(ClampMin="0.01")) float SlowBackpackOpenSeconds = 2.5f;
 	UPROPERTY(EditAnywhere, Category="Prototype", meta=(ClampMin="0.01")) float ArrangementSeconds = .3f;
+	UPROPERTY(EditAnywhere, Category="Prototype", meta=(ClampMin="0", Units="cm/s")) float ThrowSpeed = 1100.f;
 	UPROPERTY(EditAnywhere, Category="Prototype", meta=(ClampMin="0.01")) double QuickMaxItemMassKg = 0.6;
 	UPROPERTY(EditAnywhere, Category="Prototype") FVector2D QuickSize = FVector2D(220,220);
 	UPROPERTY(EditAnywhere, Category="Prototype") FVector2D BackpackSize = FVector2D(420,600);
@@ -59,6 +60,8 @@ public:
 	static constexpr float FloorPickupTraceDistance = 300.f;
 	ADroppedItem* GetLookedAtFloorItem(float* OutHitDistance = nullptr) const;
 	bool DropHeld();
+	/** Throws the held item where the player looks. It stays an ordinary floor item afterwards. */
+	bool ThrowHeld();
 	bool Stow();
 	void ClearHeld();
 	bool HasStowHome() const;
@@ -101,6 +104,8 @@ public:
 	float GetProgress() const;
 	FString GetHeldName() const;
 	FString Status;
+	/** A short message for the player during gameplay; empty once it has expired. */
+	FString GetNotice() const;
 	/** Fixture/setup helper. Player storage placement is always manual through the panel. */
 	bool Transfer(FGuid Id, FName Pocket);
 	void Advance(float Seconds);
@@ -119,6 +124,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<AInventoryTestSpikes> Spikes;
 	FGuid HeldId;
 	float PickupBlockedUntil = 0;
+	FString Notice;
+	double NoticeUntil = 0;
+	void ShowNotice(const FString& Text);
 	bool bUsing = false, bOpening = false, bBackpackOpen = false, bBackpackEquipped = true;
 	float Elapsed = 0, Duration = 3;
 	EBackpackMode BackpackMode = EBackpackMode::Closed;
