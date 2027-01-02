@@ -93,6 +93,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="House")
 	void SetRoofHidden(bool bNewHidden);
 
+	/** Rebuilds the roof around these openings, in local centimetres. Generating again restores the solid roof. */
+	void SetRoofHoles(const TArray<FBox2D>& Holes);
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="House|Components")
 	TObjectPtr<UInstancedStaticMeshComponent> Floors;
 
