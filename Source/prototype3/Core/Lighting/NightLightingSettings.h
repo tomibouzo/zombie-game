@@ -35,6 +35,8 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Brightness", meta=(ClampMin="0", ClampMax="1")) float IndoorFill = 1.f;
 	/** Fixed picture brightness. Each +1 doubles it and each -1 halves it; it never adapts to the scene. */
 	UPROPERTY(Config, EditAnywhere, Category="Brightness", meta=(UIMin="-4", UIMax="4")) float ExposureCompensation = 2.f;
+	/** How far Options > Graphics > Brightness can move the picture each way. 1 allows half to double. */
+	UPROPERTY(Config, EditAnywhere, Category="Brightness", meta=(ClampMin="0", ClampMax="2")) float PlayerBrightnessRange = 1.f;
 
 	/** Lamps in generated buildings. Turn off to leave moonlight and the flashlight only. */
 	UPROPERTY(Config, EditAnywhere, Category="Indoor lamps") bool bIndoorLamps = true;

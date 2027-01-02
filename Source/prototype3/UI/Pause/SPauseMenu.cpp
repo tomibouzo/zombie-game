@@ -1,10 +1,16 @@
 #include "UI/Pause/SPauseMenu.h"
 #include "Core/Characters/prototype3Character.h"
+#include "Core/Lighting/NightLightingSettings.h"
+#include "Core/Lighting/NightLightingSubsystem.h"
 #include "Core/Settings/PrototypeDebugSettings.h"
+#include "Core/Settings/PrototypeDisplaySettings.h"
 #include "Gameplay/Player/Inventory/PlayerItemUseComponent.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -12,6 +18,7 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Styling/CoreStyle.h"
 
@@ -19,7 +26,13 @@ namespace
 {
 const FSlateFontInfo Body = FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 16);
 const FSlateFontInfo Heading = FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 25);
+const FSlateFontInfo Subheading = FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 18);
+const FSlateFontInfo Small = FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 13);
 const FLinearColor Accent(.16f, .32f, .42f);
+constexpr double HighlightSeconds = 2.5;
+const TCHAR* CategoryNames[] = { TEXT("Controls"), TEXT("Sound"), TEXT("Graphics"), TEXT("Debug") };
+const TCHAR* SectionNames[] = { TEXT("Movement"), TEXT("Item actions"), TEXT("Inventory"), TEXT("Gameplay"), TEXT("Building") };
+static_assert(UE_ARRAY_COUNT(SectionNames) == static_cast<int32>(EControlSection::Count));
 TSharedRef<SWidget> Description(const FString& Text)
 {
 	return SNew(STextBlock).Text(FText::FromString(Text)).Font(Body).AutoWrapText(true);
@@ -36,6 +49,30 @@ TSharedRef<SWidget> DebugDisplayToggle(const FString& Label, bool UPrototypeDebu
 			Settings->SaveConfig();
 		})
 		[Description(Label)];
+}
+/** A dark figure against a moonlit wall, dimmed and brightened like the game picture. */
+TSharedRef<SWidget> BrightnessSample(float WallLight, const FString& Caption)
+{
+	auto Lit = [](float Light)
+	{
+		return TAttribute<FSlateColor>::CreateLambda([Light]
+		{
+			const float Range = GetDefault<UNightLightingSettings>()->PlayerBrightnessRange;
+			const float Shown = Light * FMath::Pow(2.f, GetDefault<UPrototypeDisplaySettings>()->ExposureOffset(Range));
+			return FSlateColor(FLinearColor(Shown * .5f, Shown * .66f, Shown));
+		});
+	};
+	static const FSlateRoundedBoxBrush Shape(FLinearColor::White, 16.f);
+	const TSharedRef<SOverlay> Picture = SNew(SOverlay)
+		+SOverlay::Slot()[SNew(SImage).Image(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"))).ColorAndOpacity(Lit(WallLight))];
+	// Head, body, then one hanging and one raised arm, in a 270 x 200 frame.
+	for (const FSlateRect& Part : { FSlateRect(118, 30, 152, 70), FSlateRect(98, 66, 170, 200), FSlateRect(80, 74, 112, 176), FSlateRect(156, 74, 232, 106) })
+		Picture->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Part.Left, Part.Top, 0, 0)
+			[SNew(SBox).WidthOverride(Part.Right - Part.Left).HeightOverride(Part.Bottom - Part.Top)
+				[SNew(SImage).Image(&Shape).ColorAndOpacity(Lit(.0008f))]];
+	return SNew(SVerticalBox)
+		+SVerticalBox::Slot().AutoHeight()[SNew(SBox).WidthOverride(270).HeightOverride(200)[Picture]]
+		+SVerticalBox::Slot().AutoHeight().Padding(0, 6)[SNew(STextBlock).Text(FText::FromString(Caption)).Font(Small).Justification(ETextJustify::Center)];
 }
 }
 
@@ -63,12 +100,9 @@ void SPauseMenu::Construct(const FArguments& Args)
 	ExitDesktop->SetEnabled(Args._CanExitDesktop);
 	Pause->AddSlot().AutoHeight().Padding(0, 5)[ExitDesktop];
 	TSharedRef<SVerticalBox> Navigation = SNew(SVerticalBox);
-	const TCHAR* CategoryNames[] = { TEXT("Controls"), TEXT("Sound"), TEXT("Graphics"), TEXT("Debug") };
 	for (int32 I = 0; I < UE_ARRAY_COUNT(CategoryNames); ++I)
 		Navigation->AddSlot().AutoHeight().Padding(0, 4)[Button(CategoryNames[I], FOnClicked::CreateLambda([this, I]() { ShowCategory(static_cast<EOptionsCategory>(I)); return FReply::Handled(); }))];
 	TSharedRef<SScrollBox> Tabs = SNew(SScrollBox).Orientation(Orient_Horizontal).ScrollBarAlwaysVisible(true);
-	const TCHAR* SectionNames[] = { TEXT("Movement"), TEXT("Item actions"), TEXT("Inventory"), TEXT("Gameplay"), TEXT("Building") };
-	static_assert(UE_ARRAY_COUNT(SectionNames) == static_cast<int32>(EControlSection::Count));
 	for (int32 I : { 0, 1, 3, 2, 4 })
 		// Five tabs must fit the 884-unit page without scrolling: 5 x (168 + 6) = 870.
 		Tabs->AddSlot().Padding(0, 0, 6, 8)[SNew(SBox).WidthOverride(168)
@@ -78,6 +112,7 @@ void SPauseMenu::Construct(const FArguments& Args)
 	{
 		const auto Group = static_cast<EControlSection>(I);
 		TSharedRef<SScrollBox> Page = SNew(SScrollBox);
+		SectionPages.Add(Page);
 		const TCHAR* Help[] = {
 			TEXT("During gameplay. Run, sprint and crouch use tap to toggle or hold until release. Space is reserved."),
 			TEXT("During gameplay. Item contracts determine primary/secondary actions. Bandage shortcut: tap takes into hands; hold uses; release stops unfinished use. Stow also works in inventory."),
@@ -90,23 +125,27 @@ void SPauseMenu::Construct(const FArguments& Args)
 			using A = EInventoryControl;
 			auto Rows = [&](const TCHAR* Title, std::initializer_list<A> Actions)
 			{
-				Page->AddSlot().Padding(0, 18, 0, 8)[SNew(STextBlock).Text(FText::FromString(Title)).Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"),18))];
+				Page->AddSlot().Padding(0, 18, 0, 8)[SNew(STextBlock).Text(FText::FromString(Title)).Font(Subheading)];
 				for (auto Action : Actions) Page->AddSlot().Padding(0,3)[MakeControlRow(Action)];
 			};
 			Rows(TEXT("Backpack open"), { A::CyclePocket });
 			Rows(TEXT("Pockets or backpack open — item handling"), { A::Grab });
-			Page->AddSlot().Padding(0, 6)[SNew(SCheckBox)
+			const FString GrabLabel = TEXT("Click to grab / click to place (off: hold to drag)");
+			const FString GrabHelp = TEXT("On: click to grab an item, then click again to place it. Off: hold to drag and release to place. Double press takes or stows an item in either mode.");
+			Page->AddSlot().Padding(0, 6)[Findable(SNew(SCheckBox)
 				.IsChecked_Lambda([this]() { return Controls->bToggleGrab ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 				.OnCheckStateChanged_Lambda([this](ECheckBoxState State) { Controls->bToggleGrab = State == ECheckBoxState::Checked; ControlsEdited(); })
-				.ToolTipText(FText::FromString(TEXT("On: click to grab an item, then click again to place it. Off: hold to drag and release to place. Double press takes or stows an item in either mode.")))
-				[Description(TEXT("Click to grab / click to place (off: hold to drag)"))]];
+				.ToolTipText(FText::FromString(GrabHelp))
+				[Description(GrabLabel)], GrabLabel, EOptionsCategory::Controls, GrabHelp, I)];
 			for (auto Action : { A::Cancel, A::Drop }) Page->AddSlot().Padding(0,3)[MakeControlRow(Action)];
 			Rows(TEXT("Item rotation"), {});
 			const FText RotationHelp = FText::FromString(TEXT("Set how quickly items rotate. Unbind Increase and Decrease item rotation speed to keep this value fixed."));
-			Page->AddSlot().Padding(0, 4)[SNew(STextBlock).Text(FText::FromString(TEXT("Item rotation speed"))).Font(Body).ToolTipText(RotationHelp)];
-			Page->AddSlot()[SNew(SSpinBox<float>).MinValue(15.f).MaxValue(360.f).Delta(15.f).ToolTipText(RotationHelp)
+			Page->AddSlot().Padding(0, 4, 0, 0)[Findable(SNew(SVerticalBox)
+				+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)[SNew(STextBlock).Text(FText::FromString(TEXT("Item rotation speed"))).Font(Body).ToolTipText(RotationHelp)]
+				+SVerticalBox::Slot().AutoHeight()[SNew(SSpinBox<float>).MinValue(15.f).MaxValue(360.f).Delta(15.f).ToolTipText(RotationHelp)
 				.Value_Lambda([this]() { return Controls->TurnSpeed; })
-				.OnValueChanged_Lambda([this](float Value) { Controls->SetTurnSpeed(Value); ControlsEdited(); })];
+				.OnValueChanged_Lambda([this](float Value) { Controls->SetTurnSpeed(Value); ControlsEdited(); })],
+				TEXT("Item rotation speed"), EOptionsCategory::Controls, RotationHelp.ToString(), I)];
 			for (auto Action : { A::RotateWithMouse, A::TurnLeft, A::TurnRight, A::FasterRotation, A::SlowerRotation })
 				Page->AddSlot().Padding(0,3)[MakeControlRow(Action)];
 			Rows(TEXT("Over the floor list, with no item being manipulated"), { A::ScrollFloorUp, A::ScrollFloorDown });
@@ -119,29 +158,36 @@ void SPauseMenu::Construct(const FArguments& Args)
 				Page->AddSlot().Padding(0, 3)[MakeControlRow(Action)];
 				if (Action == EInventoryControl::PickUpWorld)
 				{
-					Page->AddSlot().Padding(0, 6)[SNew(SCheckBox)
+					const FString ReplaceLabel = TEXT("Allow item replace when picking up objects");
+					const FString ReplaceHelp = TEXT("Allow ground pickup to drop your held item when it cannot be stowed. When off, pickup is blocked in that situation. Items that can be stowed are replaced normally.");
+					Page->AddSlot().Padding(0, 6)[Findable(SNew(SCheckBox)
 						.IsChecked_Lambda([this]() { return Controls->bAllowItemReplace ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 						.OnCheckStateChanged_Lambda([this](ECheckBoxState State) { Controls->bAllowItemReplace = State == ECheckBoxState::Checked; ControlsEdited(); })
-						.ToolTipText(FText::FromString(TEXT("Allow ground pickup to drop your held item when it cannot be stowed. When off, pickup is blocked in that situation. Items that can be stowed are replaced normally.")))
-						[Description(TEXT("Allow item replace when picking up objects"))]];
+						.ToolTipText(FText::FromString(ReplaceHelp))
+						[Description(ReplaceLabel)], ReplaceLabel, EOptionsCategory::Controls, ReplaceHelp, I)];
 				}
 			}
 		}
 		if (Group == EControlSection::Movement)
 		{
-			Page->AddSlot().Padding(0, 14, 0, 4)[Description(TEXT("Mouse look sensitivity"))];
-			Page->AddSlot()[SNew(SSpinBox<float>).MinValue(.1f).MaxValue(5.f).Delta(.1f)
+			Page->AddSlot().Padding(0, 14, 0, 0)[Findable(SNew(SVerticalBox)
+				+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)[Description(TEXT("Mouse look sensitivity"))]
+				+SVerticalBox::Slot().AutoHeight()[SNew(SSpinBox<float>).MinValue(.1f).MaxValue(5.f).Delta(.1f)
 				.Value_Lambda([this]() { return Controls->LookSensitivity; })
-				.OnValueChanged_Lambda([this](float Value) { Controls->LookSensitivity = Value; ControlsEdited(); })];
+				.OnValueChanged_Lambda([this](float Value) { Controls->LookSensitivity = Value; ControlsEdited(); })],
+				TEXT("Mouse look sensitivity"), EOptionsCategory::Controls, TEXT("camera aim speed turn view"), I)];
 		}
 		InventorySections->AddSlot()[Page];
 	}
 	TSharedRef<SVerticalBox> ControlsPage = SNew(SVerticalBox)
 		+SVerticalBox::Slot().AutoHeight()[Tabs]
 		+SVerticalBox::Slot().FillHeight(1)[InventorySections.ToSharedRef()];
+	const FString InvisibleHelp = TEXT("Zombies ignore your sight and footsteps, abandon pursuit and attacks, and cannot damage you. You remain visible on screen.");
+	const FString HealthHelp = TEXT("A green bar above each zombie shows its remaining health.");
+	const FString DetectionHelp = TEXT("A bar and label above each zombie show how aware it is of you. Yellow is suspicion, red means it has detected and sees you.");
 	TSharedRef<SVerticalBox> DebugPage = SNew(SVerticalBox)
 		+SVerticalBox::Slot().AutoHeight().Padding(0,12)[Description(TEXT("Debug tools apply and save immediately. Your choices are restored when you start playing again."))]
-		+SVerticalBox::Slot().AutoHeight().Padding(0,12)[SNew(SCheckBox)
+		+SVerticalBox::Slot().AutoHeight().Padding(0,12)[Findable(SNew(SCheckBox)
 			.IsEnabled_Lambda([this] { return DebugPlayer.IsValid(); })
 			.IsChecked_Lambda([this] { return DebugPlayer.IsValid() && DebugPlayer->IsDebugInvisibleToZombies() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 			.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
@@ -153,12 +199,14 @@ void SPauseMenu::Construct(const FArguments& Args)
 				Settings->bInvisibleToZombies = bEnabled;
 				Settings->SaveConfig();
 			})
-			[Description(TEXT("Invisible to zombies"))]]
-		+SVerticalBox::Slot().AutoHeight()[Description(TEXT("Zombies ignore your sight and footsteps, abandon pursuit and attacks, and cannot damage you. You remain visible on screen."))]
-		+SVerticalBox::Slot().AutoHeight().Padding(0,24,0,12)[DebugDisplayToggle(TEXT("Show zombie health bars"), &UPrototypeDebugSettings::bShowZombieHealth)]
-		+SVerticalBox::Slot().AutoHeight()[Description(TEXT("A green bar above each zombie shows its remaining health."))]
-		+SVerticalBox::Slot().AutoHeight().Padding(0,24,0,12)[DebugDisplayToggle(TEXT("Show zombie detection level"), &UPrototypeDebugSettings::bShowZombieDetection)]
-		+SVerticalBox::Slot().AutoHeight()[Description(TEXT("A bar and label above each zombie show how aware it is of you. Yellow is suspicion, red means it has detected and sees you."))];
+			[Description(TEXT("Invisible to zombies"))], TEXT("Invisible to zombies"), EOptionsCategory::Debug, InvisibleHelp)]
+		+SVerticalBox::Slot().AutoHeight()[Description(InvisibleHelp)]
+		+SVerticalBox::Slot().AutoHeight().Padding(0,24,0,12)[Findable(DebugDisplayToggle(TEXT("Show zombie health bars"), &UPrototypeDebugSettings::bShowZombieHealth),
+			TEXT("Show zombie health bars"), EOptionsCategory::Debug, HealthHelp)]
+		+SVerticalBox::Slot().AutoHeight()[Description(HealthHelp)]
+		+SVerticalBox::Slot().AutoHeight().Padding(0,24,0,12)[Findable(DebugDisplayToggle(TEXT("Show zombie detection level"), &UPrototypeDebugSettings::bShowZombieDetection),
+			TEXT("Show zombie detection level"), EOptionsCategory::Debug, DetectionHelp)]
+		+SVerticalBox::Slot().AutoHeight()[Description(DetectionHelp)];
 	ChildSlot[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
 		.BorderBackgroundColor(FLinearColor(.015f, .02f, .03f, 1.f)).Padding(24)
 		[SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
@@ -169,15 +217,28 @@ void SPauseMenu::Construct(const FArguments& Args)
 			+SWidgetSwitcher::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(SBox).WidthOverride(360)[Pause]]
 			+SWidgetSwitcher::Slot()[SNew(SVerticalBox)
 				+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 15)[SNew(SHorizontalBox)
-					+SHorizontalBox::Slot().FillWidth(1)[SNew(STextBlock).Text(FText::FromString(TEXT("OPTIONS"))).Font(Heading)]
+					+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(STextBlock).Text(FText::FromString(TEXT("OPTIONS"))).Font(Heading)]
+					+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 12, 0)[SNew(SBox).WidthOverride(420)
+						[SAssignNew(SearchBox, SEditableTextBox).Font(Body).Padding(FMargin(12, 9))
+							.HintText(FText::FromString(TEXT("Search all settings")))
+							// Enter opens a setting, which moves the focus itself.
+							.ClearKeyboardFocusOnCommit(false)
+							.OnTextChanged_Lambda([this](const FText& Text) { UpdateSearch(Text.ToString()); })
+							.OnTextCommitted_Lambda([this](const FText&, ETextCommit::Type How)
+							{
+								if (How != ETextCommit::OnEnter) return;
+								if (const TArray<int32> Found = FindSettings(SearchText); !Found.IsEmpty()) OpenSetting(Found[0]);
+							})]]
 					+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Back"), FOnClicked::CreateLambda([this]() { HandleEscape(); return FReply::Handled(); }))]]
 				+SVerticalBox::Slot().FillHeight(1)[SNew(SHorizontalBox)
 					+SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 18, 0)[SNew(SBox).WidthOverride(150)[Navigation]]
-					+SHorizontalBox::Slot().FillWidth(1)[SAssignNew(Categories, SWidgetSwitcher)
+					+SHorizontalBox::Slot().FillWidth(1)[SAssignNew(Pages, SWidgetSwitcher)
+						+SWidgetSwitcher::Slot()[SAssignNew(Categories, SWidgetSwitcher)
 						+SWidgetSwitcher::Slot()[ControlsPage]
 						+SWidgetSwitcher::Slot()[Description(TEXT("Sound settings coming later."))]
-						+SWidgetSwitcher::Slot()[Description(TEXT("Graphics settings coming later."))]
-						+SWidgetSwitcher::Slot()[DebugPage]]]
+						+SWidgetSwitcher::Slot()[MakeGraphicsPage()]
+						+SWidgetSwitcher::Slot()[DebugPage]]
+						+SWidgetSwitcher::Slot()[SAssignNew(SearchResults, SScrollBox)]]]
 				+SVerticalBox::Slot().AutoHeight().Padding(168, 12, 0, 8)[SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(Status); }).Font(Body).AutoWrapText(true)]
 				+SVerticalBox::Slot().AutoHeight().Padding(168, 0)[SNew(SHorizontalBox)
 					.Visibility_Lambda([this]() { return bConflictPending || bConfirmReset ? EVisibility::Visible : EVisibility::Collapsed; })
@@ -186,7 +247,7 @@ void SPauseMenu::Construct(const FArguments& Args)
 						[SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(bConflictPending ? TEXT("Replace") : TEXT("Reset everything")); }).Font(Body)]]
 					+SHorizontalBox::Slot().AutoWidth().Padding(8, 0)[Button(TEXT("Cancel"), FOnClicked::CreateLambda([this]() { Rebinding = INDEX_NONE; bConflictPending = bConfirmReset = false; Status = TEXT("Cancelled."); return FReply::Handled(); }))]]
 				+SVerticalBox::Slot().AutoHeight().Padding(168, 8, 0, 0)[SNew(SHorizontalBox)
-					.Visibility_Lambda([this]() { return ActiveCategory == EOptionsCategory::Controls ? EVisibility::Visible : EVisibility::Collapsed; })
+					.Visibility_Lambda([this]() { return ActiveCategory == EOptionsCategory::Controls && !IsSearching() ? EVisibility::Visible : EVisibility::Collapsed; })
 					+SHorizontalBox::Slot().FillWidth(1)[Description(TEXT("Select a binding. Del clears; Esc cancels."))]
 					+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Reset this section"), FOnClicked::CreateLambda([this]() { ResetControls(false); return FReply::Handled(); }))]
 					+SHorizontalBox::Slot().AutoWidth().Padding(8, 0)[Button(TEXT("Reset all controls"), FOnClicked::CreateLambda([this]() { Rebinding = INDEX_NONE; bConflictPending = false; bConfirmReset = true; Status = TEXT("Restore all keys and control preferences?"); return FReply::Handled(); }))]]
@@ -211,17 +272,125 @@ void SPauseMenu::Construct(const FArguments& Args)
 			]]]]]];
 }
 
+TSharedRef<SWidget> SPauseMenu::MakeGraphicsPage()
+{
+	const FString Help = TEXT("Raise or lower it until the figure on the left is hard to make out and the one on the right is clear. Saved immediately. The night is meant to be dark.");
+	auto Save = [] { GetMutableDefault<UPrototypeDisplaySettings>()->SaveConfig(); };
+	auto Show = [](int32 Value)
+	{
+		GetMutableDefault<UPrototypeDisplaySettings>()->Brightness = FMath::Clamp(Value, 0, UPrototypeDisplaySettings::MaxBrightness);
+		UNightLightingSubsystem::RefreshBrightness();
+	};
+	return SNew(SVerticalBox)
+		+SVerticalBox::Slot().AutoHeight().Padding(0, 12, 0, 8)[SNew(STextBlock).Text(FText::FromString(TEXT("Brightness"))).Font(Subheading)]
+		+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 16)[Description(Help)]
+		+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 12)[SNew(SHorizontalBox)
+			+SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)[BrightnessSample(.006f, TEXT("Hard to make out"))]
+			+SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)[BrightnessSample(.016f, TEXT("Visible"))]
+			+SHorizontalBox::Slot().AutoWidth()[BrightnessSample(.07f, TEXT("Clear"))]]
+		+SVerticalBox::Slot().AutoHeight()[Findable(SNew(SHorizontalBox)
+			+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(SSpinBox<int32>).Font(Body)
+				.MinValue(0).MaxValue(UPrototypeDisplaySettings::MaxBrightness)
+				.Value_Lambda([] { return GetDefault<UPrototypeDisplaySettings>()->Brightness; })
+				.OnValueChanged_Lambda(Show)
+				.OnEndSliderMovement_Lambda([Show, Save](int32 Value) { Show(Value); Save(); })
+				.OnValueCommitted_Lambda([Show, Save](int32 Value, ETextCommit::Type) { Show(Value); Save(); })]
+			+SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[SNew(SButton).ContentPadding(FMargin(14, 10))
+				.OnClicked_Lambda([Show, Save] { Show(UPrototypeDisplaySettings::DefaultBrightness); Save(); return FReply::Handled(); })
+				[SNew(STextBlock).Text(FText::FromString(TEXT("Reset brightness"))).Font(Body)]],
+			TEXT("Brightness"), EOptionsCategory::Graphics, TEXT("gamma exposure dark darkness light picture screen display night"))];
+}
+TSharedRef<SWidget> SPauseMenu::Findable(const TSharedRef<SWidget>& Setting, const FString& Label, EOptionsCategory Category, const FString& Keywords, int32 Section)
+{
+	const int32 Index = SearchEntries.AddDefaulted();
+	const TSharedRef<SWidget> Widget = SNew(SBorder).Padding(0)
+		.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+		.BorderBackgroundColor_Lambda([this, Index]
+		{
+			const double Age = FPlatformTime::Seconds() - HighlightStart;
+			const bool bShown = HighlightedEntry == Index && Age < HighlightSeconds;
+			return FSlateColor(Accent.CopyWithNewOpacity(bShown ? .7f * (1.f - static_cast<float>(Age / HighlightSeconds)) : 0.f));
+		})
+		[Setting];
+	FSettingSearchEntry& Entry = SearchEntries[Index];
+	Entry.Label = Label; Entry.Keywords = Keywords; Entry.Category = Category; Entry.Section = Section; Entry.Widget = Widget;
+	Entry.Place = CategoryNames[static_cast<int32>(Category)];
+	if (Section != INDEX_NONE) Entry.Place += FString(TEXT(" > ")) + SectionNames[Section];
+	return Widget;
+}
+TArray<int32> SPauseMenu::FindSettings(const FString& Text) const
+{
+	TArray<FString> Words;
+	Text.ParseIntoArrayWS(Words);
+	const FString Query = FString::Join(Words, TEXT(" "));
+	// Names rank above matches in the tab name or description.
+	TArray<TPair<int32, int32>> Ranked;
+	for (int32 I = 0; I < SearchEntries.Num() && !Words.IsEmpty(); ++I)
+	{
+		const auto& Entry = SearchEntries[I];
+		const FString Everything = Entry.Label + TEXT("\n") + Entry.Place + TEXT("\n") + Entry.Keywords;
+		auto All = [&Words](const FString& In) { return !Words.ContainsByPredicate([&In](const FString& Word) { return !In.Contains(Word); }); };
+		if (!All(Everything)) continue;
+		const int32 Rank = Entry.Label.StartsWith(Query) ? 0 : Entry.Label.Contains(Query) ? 1 : All(Entry.Label) ? 2 : 3;
+		Ranked.Emplace(Rank, I);
+	}
+	Ranked.StableSort([](const auto& L, const auto& R) { return L.Key < R.Key; });
+	TArray<int32> Result;
+	for (const auto& Found : Ranked) Result.Add(Found.Value);
+	return Result;
+}
+void SPauseMenu::Search(const FString& Text)
+{
+	SearchBox->SetText(FText::FromString(Text));
+	UpdateSearch(Text);
+}
+void SPauseMenu::UpdateSearch(const FString& Text)
+{
+	const FString Trimmed = Text.TrimStartAndEnd();
+	if (Trimmed == SearchText) return;
+	SearchText = Trimmed;
+	Pages->SetActiveWidgetIndex(IsSearching() ? 1 : 0);
+	if (!IsSearching()) return;
+	Rebinding = INDEX_NONE; bConflictPending = bConfirmReset = false; Status.Empty();
+	SearchResults->ClearChildren();
+	SearchResults->ScrollToStart();
+	const TArray<int32> Found = FindSettings(SearchText);
+	SearchResults->AddSlot().Padding(0, 12, 0, 8)[Description(Found.IsEmpty()
+		? FString::Printf(TEXT("No settings match \"%s\"."), *SearchText) : TEXT("Select a setting to go to it. Enter opens the first."))];
+	for (int32 Index : Found)
+		SearchResults->AddSlot().Padding(0, 3)[SNew(SButton).ContentPadding(FMargin(14, 8))
+			.OnClicked_Lambda([this, Index] { OpenSetting(Index); return FReply::Handled(); })
+			[SNew(SVerticalBox)
+				+SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(SearchEntries[Index].Label)).Font(Body)]
+				+SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[SNew(STextBlock).Text(FText::FromString(SearchEntries[Index].Place)).Font(Small)
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())]]];
+}
+void SPauseMenu::OpenSetting(int32 Index)
+{
+	if (!SearchEntries.IsValidIndex(Index)) return;
+	const FSettingSearchEntry& Entry = SearchEntries[Index];
+	ShowCategory(Entry.Category);
+	if (Entry.Section != INDEX_NONE)
+	{
+		ShowInventorySection(Entry.Section);
+		SectionPages[Entry.Section]->ScrollDescendantIntoView(Entry.Widget.Pin(), false, EDescendantScrollDestination::Center);
+	}
+	HighlightedEntry = Index; HighlightStart = FPlatformTime::Seconds();
+}
+
 TSharedRef<SWidget> SPauseMenu::MakeControlRow(EInventoryControl Action, const FString& OverrideLabel, const FString& Detail)
 {
 	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
 	Row->AddSlot().FillWidth(1).VAlign(VAlign_Center)[Description(OverrideLabel.IsEmpty() ? UInventoryInputSettings::Label(Action) : OverrideLabel)];
 	const FString Help = UInventoryInputSettings::HoverDescription(Action);
+	const TSharedRef<SWidget> FindableRow = Findable(Row, OverrideLabel.IsEmpty() ? UInventoryInputSettings::Label(Action) : OverrideLabel,
+		EOptionsCategory::Controls, Help + TEXT(" key binding"), static_cast<int32>(UInventoryInputSettings::Section(Action)));
 	if (!Help.IsEmpty()) Row->SetToolTipText(FText::FromString(Help));
 	if (!UInventoryInputSettings::IsBindable(Action))
 	{
 		Row->AddSlot().AutoWidth().Padding(4,0)[SNew(SBox).WidthOverride(180).MinDesiredHeight(44)
 			[SNew(STextBlock).Text(FText::FromString(Controls->KeyLabel(Action))).Font(Body).Justification(ETextJustify::Center)]];
-		return Row;
+		return FindableRow;
 	}
 	for (int32 Slot = 0; Slot < 2; ++Slot)
 		Row->AddSlot().AutoWidth().Padding(4, 0)[SNew(SBox).WidthOverride(180).MinDesiredHeight(44)
@@ -241,7 +410,7 @@ TSharedRef<SWidget> SPauseMenu::MakeControlRow(EInventoryControl Action, const F
 				{
 					return FText::FromString(UInventoryInputSettings::ShortKeyLabel(Controls->GetKey(Action, Slot)));
 				})]]]];
-	return Row;
+	return FindableRow;
 }
 bool SPauseMenu::HasUnsavedChanges() const
 {
@@ -297,19 +466,20 @@ void SPauseMenu::ResetControls(bool bAll)
 void SPauseMenu::ShowOptions() { bOptionsOpen = true; Screens->SetActiveWidgetIndex(1); ShowCategory(EOptionsCategory::Controls); }
 void SPauseMenu::ShowCategory(EOptionsCategory Category)
 {
-	Rebinding = INDEX_NONE; bConflictPending = bConfirmReset = false; Status.Empty(); ActiveCategory = Category;
+	Rebinding = INDEX_NONE; bConflictPending = bConfirmReset = false; Status.Empty(); ActiveCategory = Category; Search(FString());
 	Categories->SetActiveWidgetIndex(static_cast<int32>(Category)); FSlateApplication::Get().SetKeyboardFocus(SharedThis(this));
 }
 void SPauseMenu::ShowInventorySection(int32 Section)
 {
 	if (Section < 0 || Section >= static_cast<int32>(EControlSection::Count)) return;
-	Rebinding = INDEX_NONE; bConflictPending = bConfirmReset = false; Status.Empty(); ActiveSection = Section;
+	Rebinding = INDEX_NONE; bConflictPending = bConfirmReset = false; Status.Empty(); ActiveSection = Section; Search(FString());
 	InventorySections->SetActiveWidgetIndex(Section); FSlateApplication::Get().SetKeyboardFocus(SharedThis(this));
 }
 void SPauseMenu::HandleEscape()
 {
 	if (IsCapturing() || bConfirmReset) { Rebinding = INDEX_NONE; bConflictPending = bConfirmReset = false; Status = TEXT("Cancelled."); }
 	else if (bConfirmExit) CancelExit();
+	else if (IsSearching()) Search(FString());
 	else if (bOptionsOpen)
 	{
 		if (HasUnsavedChanges()) { bConfirmExit = true; Screens->SetActiveWidgetIndex(2); }
@@ -328,7 +498,12 @@ FReply SPauseMenu::OnPreviewKeyDown(const FGeometry&, const FKeyEvent& Event)
 FReply SPauseMenu::OnKeyDown(const FGeometry&, const FKeyEvent&) { return FReply::Handled(); }
 FReply SPauseMenu::OnPreviewMouseButtonDown(const FGeometry&, const FPointerEvent& Event)
 {
-	if (bConflictPending) return FReply::Unhandled();
+	if (bConflictPending)
+	{
+		// Typing in the search bar must not choose a key.
+		if (SearchBox->IsHovered()) { Rebinding = INDEX_NONE; bConflictPending = false; Status = TEXT("Cancelled."); }
+		return FReply::Unhandled();
+	}
 	if (IsCapturing()) { AssignKey(Event.GetEffectingButton()); return FReply::Handled(); }
 	if (Controls->Matches(EInventoryControl::Back, Event.GetEffectingButton())) { HandleEscape(); return FReply::Handled(); }
 	return FReply::Unhandled();

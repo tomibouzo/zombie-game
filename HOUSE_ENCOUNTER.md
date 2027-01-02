@@ -28,6 +28,9 @@ out at random, and a few are off and flash on. A room with no dependable lamp an
 window facing the moon gets a hole in its roof. The same house seed gives the same
 lamps and holes. **Indoor Lamps** and **Roof Holes** switch each part off.
 
+The player's Options > Graphics > Brightness is added to the fixed picture brightness.
+**Player Brightness Range** sets how far it reaches each way: 1 allows half to double.
+
 ### Generation presets
 
 Select the encounter (or a standalone House Builder) and pick one asset in

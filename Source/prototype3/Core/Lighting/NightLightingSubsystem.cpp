@@ -1,5 +1,6 @@
 #include "Core/Lighting/NightLightingSubsystem.h"
 #include "Core/Lighting/NightLightingSettings.h"
+#include "Core/Settings/PrototypeDisplaySettings.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/DirectionalLight.h"
@@ -36,6 +37,22 @@ void UNightLightingSubsystem::OnWorldBeginPlay(UWorld& World)
 {
 	Super::OnWorldBeginPlay(World);
 	ApplyNight();
+}
+
+void UNightLightingSubsystem::RefreshBrightness()
+{
+	if (!GEngine) return;
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		if (UWorld* World = Context.World())
+			if (auto* Night = World->GetSubsystem<UNightLightingSubsystem>()) Night->ApplyBrightness();
+}
+
+void UNightLightingSubsystem::ApplyBrightness()
+{
+	if (!Exposure) return;
+	const auto* Settings = GetDefault<UNightLightingSettings>();
+	Exposure->Settings.AutoExposureBias = Settings->ExposureCompensation
+		+ GetDefault<UPrototypeDisplaySettings>()->ExposureOffset(Settings->PlayerBrightnessRange);
 }
 
 void UNightLightingSubsystem::ApplyNight()
@@ -81,7 +98,7 @@ void UNightLightingSubsystem::ApplyNight()
 		View.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
 		View.AutoExposureApplyPhysicalCameraExposure = false;
 		View.bOverride_AutoExposureBias = true;
-		View.AutoExposureBias = Settings->ExposureCompensation;
+		ApplyBrightness();
 		View.bOverride_LumenSkylightLeaking = true;
 		View.LumenSkylightLeaking = Settings->IndoorFill;
 		// The project default lifts shadows by itself.
