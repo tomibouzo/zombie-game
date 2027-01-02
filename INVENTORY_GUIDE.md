@@ -117,6 +117,11 @@ without a recorded count, as in older saves, is full.
 Values are editable on the player's Weapon and melee components. The arm clips come from
 `Scripts/CreateWeaponAnimations.py`; code and checks are in `Gameplay/Combat/Weapons`.
 
+**Held items:** every item sits in the right hand, in the same simple shape it has on the floor.
+Using a bandage wraps it around the left forearm; food and water are raised towards the mouth.
+The **flashlight's** beam starts at its lens and points where the player looks, pulled back at walls.
+Hand positions are in `ItemGrip` in `PlayerWeaponComponent.cpp`; arm clips come from `Scripts/CreateItemAnimations.py`.
+
 **Bandage, canned beans, water bottle:** hold **secondary** until the bar under the crosshair fills.
 Release early to stop without consuming anything. An item that would change nothing is kept, with a short message.
 

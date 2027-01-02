@@ -4,6 +4,7 @@
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/Characters/prototype3Character.h"
 #include "Engine/Engine.h"
@@ -26,6 +27,7 @@
 struct FPlayerWeaponTestAccess
 {
 	static USkeletalMeshComponent* Gun(const UPlayerWeaponComponent& Weapon) { return Weapon.PistolView; }
+	static const TArray<TObjectPtr<UStaticMeshComponent>>& Parts(const UPlayerWeaponComponent& Weapon) { return Weapon.ItemParts; }
 	static UPrimitiveComponent* KnifeTip(const UPlayerWeaponComponent& Weapon) { return Weapon.KnifeParts[4]; }
 };
 
@@ -275,6 +277,81 @@ bool FPlayerKnifeTest::RunTest(const FString&)
 	TestTrue(TEXT("Punches still work"), Range.Melee->TryAttack());
 	Range.Run(.4f);
 	TestEqual(TEXT("Punch damage is unchanged"), Full - Zombie->Health, Range.Melee->KnifeDamage + Range.Melee->UnarmedDamage);
+	return !HasAnyErrors();
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayerHeldItemsTest, "Prototype.Combat.HeldItems",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FPlayerHeldItemsTest::RunTest(const FString&)
+{
+	FWeaponRange Range;
+	if (!TestTrue(TEXT("Player ready"), Range.Player && Range.Weapon && Range.Use && Range.Use->Inventory)) return false;
+	auto& Use = *Range.Use;
+	UClass* const UnarmedBody = Range.Player->GetMesh()->GetAnimClass();
+	USkeletalMeshComponent* const View = Range.Player->GetFirstPersonMesh();
+	Range.Run(.3f);
+	auto Item = [&] { return Range.Seen(FPlayerWeaponTestAccess::Parts(*Range.Weapon)[0]->Bounds.Origin); };
+	for (const FName Id : { FName(TEXT("Bandage")), FName(TEXT("CannedBeans")), FName(TEXT("WaterBottle")), FName(TEXT("ScrapMetal")), FName(TEXT("Flashlight")) })
+	{
+		const FString Name = Id.ToString();
+		if (!TestTrue(Name + TEXT(" taken"), Range.Take(Range.Find(Id)))) return false;
+		const auto& Parts = FPlayerWeaponTestAccess::Parts(*Range.Weapon);
+		if (!TestTrue(Name + TEXT(" has a model for the view and the body"), Parts.Num() >= 2)) return false;
+		TestTrue(Name + TEXT(" is attached to the hand"), Parts[0]->GetAttachParent() == View && Parts[0]->GetAttachSocketName() == TEXT("hand_r"));
+		Range.Run(1.f);
+		const FVector Rest = Item();
+		TestTrue(Name + TEXT(" is in view"), Rest.X > 30 && FMath::Abs(Rest.Y) < Rest.X * .7f && FMath::Abs(Rest.Z) < Rest.X * .6f);
+		TestTrue(Name + TEXT(" touches the hand"), FVector::Dist(Rest, Range.Hand()) < 20);
+		for (const float Pitch : { -60.f, 60.f })
+		{
+			Range.Look(Pitch);
+			TestTrue(FString::Printf(TEXT("%s stays in place at pitch %.0f"), *Name, Pitch), Item().Equals(Rest, 2));
+		}
+		Range.Look(0);
+	}
+
+	// The beam leaves the flashlight's lens and lands where the player looks.
+	USpotLightComponent* Beam = nullptr;
+	for (auto* Light : TInlineComponentArray<USpotLightComponent*>(Range.Player)) if (Light->GetName().StartsWith(TEXT("HeldItemLight"))) Beam = Light;
+	if (!TestNotNull(TEXT("Beam"), Beam)) return false;
+	TestFalse(TEXT("The beam starts off"), Beam->IsVisible());
+	Use.PressItemAction(false);
+	for (const float Pitch : { -60.f, 0.f, 60.f })
+	{
+		Range.Look(Pitch);
+		const auto& Parts = FPlayerWeaponTestAccess::Parts(*Range.Weapon);
+		const FVector Lens = Range.Seen(Parts[Parts.Num() / 2 - 1]->GetComponentLocation());
+		const FVector Origin = Range.Seen(Beam->GetComponentLocation());
+		const FVector Ahead = Range.Seen(Beam->GetComponentLocation() + Beam->GetForwardVector() * 1000);
+		TestTrue(FString::Printf(TEXT("Beam on at pitch %.0f"), Pitch), Beam->IsVisible());
+		TestTrue(FString::Printf(TEXT("The beam leaves the lens at pitch %.0f"), Pitch), Origin.Equals(Lens, 4));
+		TestTrue(FString::Printf(TEXT("The beam is centred ahead at pitch %.0f"), Pitch), FMath::Abs(Ahead.Y) < 30 && FMath::Abs(Ahead.Z) < 30);
+	}
+	Range.Look(0);
+	Use.ClearHeld();
+	TestFalse(TEXT("Putting it away switches the beam off"), Beam->IsVisible());
+	TestTrue(TEXT("Empty hands show nothing"), FPlayerWeaponTestAccess::Parts(*Range.Weapon).IsEmpty());
+	TestTrue(TEXT("Unarmed animation returns"), Range.Player->GetMesh()->GetAnimClass() == UnarmedBody);
+
+	// The bandage goes around the other arm, and releasing early brings it back.
+	if (!TestTrue(TEXT("Bandage taken again"), Range.Take(Range.Find(TEXT("Bandage"))))) return false;
+	Range.Run(1.f);
+	auto OtherHand = [&] { return Range.Seen(View->GetSocketLocation(TEXT("hand_l"))); };
+	const FVector Rest = Range.Hand(), OtherRest = OtherHand();
+	auto* Vitals = Range.Player->FindComponentByClass<UPlayerVitalsComponent>();
+	Vitals->ApplyDamage(50);
+	Range.Run(.5f);
+	TestTrue(TEXT("Use starts"), Use.PressItemAction(true) && Use.IsUsing());
+	Range.Run(1.5f);
+	TestTrue(TEXT("The wounded arm is raised"), OtherHand().Z > OtherRest.Z + 10);
+	TestTrue(TEXT("The bandage moves across to it"), Range.Hand().Y < Rest.Y - 5);
+	Use.ReleaseItemAction(true);
+	Range.Run(.8f);
+	TestTrue(TEXT("Releasing early returns both hands"), Range.Hand().Equals(Rest, 2) && OtherHand().Equals(OtherRest, 2));
+	const float Hurt = Vitals->GetCurrentHealth();
+	Use.PressItemAction(true);
+	Range.Run(3.1f);
+	TestEqual(TEXT("A finished bandage heals"), Vitals->GetCurrentHealth(), Hurt + 25);
+	TestTrue(TEXT("The used bandage leaves the hand"), FPlayerWeaponTestAccess::Parts(*Range.Weapon).IsEmpty());
 	return !HasAnyErrors();
 }
 #endif

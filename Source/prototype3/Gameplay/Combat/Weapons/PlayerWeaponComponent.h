@@ -15,11 +15,12 @@ class UPrimitiveComponent;
 class USkeletalMesh;
 class USkeletalMeshComponent;
 class USoundBase;
+class UStaticMeshComponent;
 
 enum class EHeldWeapon : uint8 { None, Knife, Pistol };
 
 /**
- * Presents the weapon in the player's hands and runs the pistol: fire, aim and reload.
+ * Presents the item in the player's hands, weapon or not, and runs the pistol: fire, aim and reload.
  * The item in the hands stays owned by the inventory, which also stores its loaded rounds.
  * Knife damage belongs to UPlayerMeleeComponent, next to the unarmed punch.
  */
@@ -112,9 +113,23 @@ private:
 	FVector EyeBeforeSwap = FVector::ZeroVector;
 	bool bMeasureEyeSwap = false;
 
+	/** Anything held that is not a weapon: its model parts, in the hand of the view and of the body. */
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> ItemParts;
+	UPROPERTY() TObjectPtr<UAnimSequence> ItemHoldClip;
+	UPROPERTY() TObjectPtr<UAnimSequence> ItemDrawClip;
+	UPROPERTY() TObjectPtr<UAnimSequence> FlashlightHoldClip;
+	UPROPERTY() TObjectPtr<UAnimSequence> FlashlightDrawClip;
+	UPROPERTY() TObjectPtr<UAnimSequence> BandageUseClip;
+	UPROPERTY() TObjectPtr<UAnimSequence> ConsumeClip;
+	FName HeldItemId;
+	bool bShowingUse = false;
+
 	void CreateModels();
+	void ShowItem(FName ItemId);
+	void UpdateItemUse();
+	void PointLight();
 	void UseAnimations(TSubclassOf<UAnimInstance> View, TSubclassOf<UAnimInstance> Body);
-	void KeepKnifeReady();
+	void KeepReady();
 	void UpdateArmPitch();
 	float PlayArms(UAnimSequence* Clip, float Seconds, float BlendIn, float BlendOut);
 	void FinishReload();

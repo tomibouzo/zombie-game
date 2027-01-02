@@ -34,7 +34,7 @@ struct FPlaceholder
 	FVector RestingSize() const { return RestingRotation.RotateVector(Size).GetAbs(); }
 };
 const FPlaceholder Placeholders[] = {
-	{TEXT("Bandage"), FVector(12, 8, 4), false, FLinearColor(0.85f, 0.65f, 0.3f)},
+	{TEXT("Bandage"), FVector(12, 8, 4), false, FLinearColor(0.62f, 0.56f, 0.44f)},
 	{TEXT("CannedBeans"), FVector(8, 8, 11), true, FLinearColor(0.12f, 0.4f, 0.06f)},
 	{TEXT("WaterBottle"), FVector(7, 7, 22), true, FLinearColor(0.03f, 0.3f, 0.8f)},
 	{TEXT("Knife"), FVector(26, 4, 2), false, FLinearColor(0.35f, 0.4f, 0.5f)},
@@ -104,21 +104,28 @@ bool ADroppedItem::Initialize(const FItemInstance& InItem, FName ProfileId)
 	Body->SetBoxExtent(Spec->RestingSize() * 0.5);
 	Label->SetText(InItem.Definition->DisplayName);
 	Label->SetRelativeLocation(FVector(0, 0, Spec->RestingSize().Z * 0.5 + 7));
-	auto* Material = UMaterialInstanceDynamic::Create(PlaceholderMaterial, this);
-	Material->SetVectorParameterValue(TEXT("Color"), Spec->Color);
-	auto Part = [&](const TCHAR* Name, FVector Size, FVector Position, bool bCylinder = false)
+	return !AddModel(this, Body, NAME_None, Spec->Id, FTransform(Spec->RestingRotation)).IsEmpty();
+}
+
+TArray<UStaticMeshComponent*> ADroppedItem::AddModel(AActor* Owner, USceneComponent* Parent, FName Socket, FName ItemId, const FTransform& Offset)
+{
+	TArray<UStaticMeshComponent*> Parts;
+	const FPlaceholder* Spec = FindPlaceholder(ItemId);
+	const auto* Shared = GetDefault<ADroppedItem>();
+	if (!Owner || !Parent || !Spec || !Shared->CubeMesh || !Shared->CylinderMesh || !Shared->PlaceholderMaterial) return Parts;
+	auto Part = [&](const TCHAR* Name, FVector Size, FVector Position, bool bCylinder = false, TOptional<FLinearColor> Color = {})
 	{
-		auto* Mesh = NewObject<UStaticMeshComponent>(this, FName(Name));
-		AddInstanceComponent(Mesh);
-		Mesh->SetupAttachment(Body);
-		Mesh->SetStaticMesh(bCylinder ? CylinderMesh : CubeMesh);
+		auto* Mesh = NewObject<UStaticMeshComponent>(Owner, MakeUniqueObjectName(Owner, UStaticMeshComponent::StaticClass(), Name));
+		Owner->AddInstanceComponent(Mesh);
+		Mesh->SetupAttachment(Parent, Socket);
+		Mesh->SetStaticMesh(bCylinder ? Shared->CylinderMesh : Shared->CubeMesh);
+		auto* Material = UMaterialInstanceDynamic::Create(Shared->PlaceholderMaterial, Mesh);
+		Material->SetVectorParameterValue(TEXT("Color"), Color.Get(Spec->Color));
 		Mesh->SetMaterial(0, Material);
-		Mesh->SetRelativeLocation(Spec->RestingRotation.RotateVector(Position));
-		Mesh->SetRelativeRotation(Spec->RestingRotation);
-		Mesh->SetRelativeScale3D(Size / 100.0);
+		Mesh->SetRelativeTransform(FTransform(FQuat::Identity, Position, Size / 100.0) * Offset);
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Mesh->SetCanEverAffectNavigation(false);
-		Mesh->RegisterComponent();
+		Parts.Add(Mesh);
 	};
 	const FName Id = Spec->Id;
 	if (Id == TEXT("Knife"))
@@ -148,11 +155,21 @@ bool ADroppedItem::Initialize(const FItemInstance& InItem, FName ProfileId)
 	}
 	else if (Id == TEXT("Flashlight"))
 	{
-		Part(TEXT("Handle"), FVector(4, 4, 15), FVector(0, 0, -2.5), true);
-		Part(TEXT("Head"), FVector(6, 6, 5), FVector(0, 0, 7.5), true);
+		const FLinearColor Metal(.02f, .022f, .025f);
+		Part(TEXT("Handle"), FVector(3.6, 3.6, 15), FVector(0, 0, -2.5), true, Metal);
+		Part(TEXT("Ring"), FVector(4.4, 4.4, 1.2), FVector(0, 0, 4.4), true);
+		Part(TEXT("Head"), FVector(6, 6, 4.6), FVector(0, 0, 7.3), true, Metal);
+		Part(TEXT("Lens"), FVector(5, 5, .4), FVector(0, 0, 9.8), true, FLinearColor(.75f, .72f, .6f));
+	}
+	else if (Id == TEXT("Bandage"))
+	{
+		Part(TEXT("Roll"), FVector(8, 8, 4), FVector(-2, 0, 0), true);
+		Part(TEXT("Core"), FVector(2.4, 2.4, 4.05), FVector(-2, 0, 0), true, FLinearColor(.25f, .2f, .14f));
+		Part(TEXT("Tail"), FVector(5, .5, 3.8), FVector(.5, 3.7, 0));
 	}
 	else Part(TEXT("Placeholder"), Spec->Size, FVector::ZeroVector, Spec->bCylinder);
-	return true;
+	for (UStaticMeshComponent* Mesh : Parts) Mesh->RegisterComponent();
+	return Parts;
 }
 
 bool ADroppedItem::HasWorldRepresentation(const FItemInstance& Value)

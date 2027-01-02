@@ -16,6 +16,7 @@
 #include "Gameplay/Combat/CombatImpact.h"
 #include "Gameplay/Items/ItemActionData.h"
 #include "Gameplay/Items/ItemDefinition.h"
+#include "Gameplay/Items/World/DroppedItem.h"
 #include "Gameplay/Player/Inventory/InventoryComponent.h"
 #include "Gameplay/Player/Inventory/PlayerItemUseComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -33,6 +34,39 @@ const FName ArmsSlot(TEXT("Arms"));
 const FName MagazineBone(TEXT("Magazine"));
 // TEMPORARY until the stealth rework: multiplies each zombie's hearing radius (700 cm gives about 30 m).
 constexpr float ShotLoudness = 4.3f;
+
+const FName BandageId(TEXT("Bandage"));
+const FName FlashlightId(TEXT("Flashlight"));
+// The mannequin's right hand: fingers point along -X, the thumb side is +Z and the palm faces +Y.
+const FVector HandPalm(-9, 3, 0);
+/** A handle lying diagonally across the closed palm: the knife and the flashlight. */
+const FVector HandleAxis = FVector(-.85f, 0, .5f).GetSafeNormal();
+/** From the flashlight's middle to just past its lens, along its handle. */
+constexpr float FlashlightForward = 5.f, FlashlightLens = 11.f;
+
+/** Where each item's model sits in the right hand. */
+FTransform ItemGrip(FName Id)
+{
+	if (Id == FlashlightId) return FTransform(FQuat::FindBetweenNormals(FVector::UpVector, HandleAxis), HandPalm + HandleAxis * FlashlightForward);
+	if (Id == BandageId) return FTransform(FVector(-6.5, 5, 1));
+	if (Id == TEXT("WaterBottle")) return FTransform(FVector(-8.5, 4.5, 3));
+	// Flat or large things hang from the closed hand.
+	if (Id == TEXT("ScrapMetal")) return FTransform(FRotator(0, 0, 90), FVector(-13, 3, 9));
+	if (Id == TEXT("Jacket")) return FTransform(FRotationMatrix::MakeFromXZ(FVector::UpVector, FVector::RightVector).ToQuat(), FVector(3.5, 4, -19));
+	if (Id == TEXT("SmallBackpack")) return FTransform(FVector(-9, 6, -21));
+	return FTransform(FVector(-8.5, 5, 0));
+}
+
+/** The view copy is seen only by its owner; the body copy only casts the owner's shadow. */
+void ShowTo(UPrimitiveComponent* Part, bool bView)
+{
+	Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Part->SetCanEverAffectNavigation(false);
+	Part->SetOnlyOwnerSee(bView);
+	Part->SetOwnerNoSee(!bView);
+	Part->SetCastShadow(!bView);
+	Part->SetFirstPersonPrimitiveType(bView ? EFirstPersonPrimitiveType::FirstPerson : EFirstPersonPrimitiveType::WorldSpaceRepresentation);
+}
 
 template <typename T> void Find(TObjectPtr<T>& Target, const TCHAR* Path)
 {
@@ -54,6 +88,12 @@ UPlayerWeaponComponent::UPlayerWeaponComponent()
 	Find(KnifeDrawClip, TEXT("/Game/Weapons/Knife/Anims/AS_Knife_Draw.AS_Knife_Draw"));
 	Find(KnifeReadyClip, TEXT("/Game/Weapons/Knife/Anims/AS_Knife_Ready.AS_Knife_Ready"));
 	Find(SlashClip, TEXT("/Game/Weapons/Knife/Anims/AS_Knife_Slash.AS_Knife_Slash"));
+	Find(ItemHoldClip, TEXT("/Game/Items/Anims/AS_Item_Hold.AS_Item_Hold"));
+	Find(ItemDrawClip, TEXT("/Game/Items/Anims/AS_Item_Draw.AS_Item_Draw"));
+	Find(FlashlightHoldClip, TEXT("/Game/Items/Anims/AS_Flashlight_Hold.AS_Flashlight_Hold"));
+	Find(FlashlightDrawClip, TEXT("/Game/Items/Anims/AS_Flashlight_Draw.AS_Flashlight_Draw"));
+	Find(BandageUseClip, TEXT("/Game/Items/Anims/AS_Bandage_Use.AS_Bandage_Use"));
+	Find(ConsumeClip, TEXT("/Game/Items/Anims/AS_Item_Consume.AS_Item_Consume"));
 	Find(FireSound, TEXT("/Game/Weapons/GrenadeLauncher/Audio/FirstPersonTemplateWeaponFire02.FirstPersonTemplateWeaponFire02"));
 }
 
@@ -87,16 +127,7 @@ void UPlayerWeaponComponent::CreateModels()
 {
 	auto* View = Character->GetFirstPersonMesh();
 	auto* Body = Character->GetMesh();
-	auto Prepare = [](UPrimitiveComponent* Part, bool bView)
-	{
-		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Part->SetCanEverAffectNavigation(false);
-		Part->SetOnlyOwnerSee(bView);
-		Part->SetOwnerNoSee(!bView);
-		Part->SetCastShadow(!bView);
-		Part->FirstPersonPrimitiveType = bView ? EFirstPersonPrimitiveType::FirstPerson : EFirstPersonPrimitiveType::WorldSpaceRepresentation;
-		Part->SetVisibility(false);
-	};
+	auto Prepare = [](UPrimitiveComponent* Part, bool bView) { ShowTo(Part, bView); Part->SetVisibility(false); };
 	for (const bool bView : { true, false })
 	{
 		auto* Gun = NewObject<USkeletalMeshComponent>(GetOwner(), bView ? TEXT("HeldPistolView") : TEXT("HeldPistolBody"));
@@ -109,9 +140,7 @@ void UPlayerWeaponComponent::CreateModels()
 	// No knife model exists yet: a dark blade and handle, in the same proportions as the dropped knife.
 	auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	auto* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	// The mannequin's right hand: fingers point along -X and the thumb side is +Z.
-	const FVector Along = FVector(-.85f, 0, .5f).GetSafeNormal();
-	const FQuat Direction = FRotationMatrix::MakeFromXZ(Along, FVector::CrossProduct(Along, FVector::RightVector)).ToQuat();
+	const FQuat Direction = FRotationMatrix::MakeFromXZ(HandleAxis, FVector::CrossProduct(HandleAxis, FVector::RightVector)).ToQuat();
 	struct FPart { const TCHAR* Name; FVector Size; float Forward; FLinearColor Color; };
 	const FPart Parts[] = {
 		{ TEXT("Handle"), FVector(11, 2, 2.8f), 0, FLinearColor(.015f, .012f, .01f) },
@@ -126,8 +155,7 @@ void UPlayerWeaponComponent::CreateModels()
 			auto* Tint = UMaterialInstanceDynamic::Create(Material, Mesh);
 			Tint->SetVectorParameterValue(TEXT("Color"), Part.Color);
 			Mesh->SetMaterial(0, Tint);
-			// The palm lies between the wrist and the middle finger.
-			Mesh->SetRelativeLocationAndRotation(FVector(-9, 3, 0) + Along * Part.Forward, Direction);
+			Mesh->SetRelativeLocationAndRotation(HandPalm + HandleAxis * Part.Forward, Direction);
 			Mesh->SetRelativeScale3D(Part.Size / 100.f);
 			Prepare(Mesh, bView);
 			Mesh->RegisterComponent();
@@ -175,23 +203,67 @@ void UPlayerWeaponComponent::RefreshHeldItem()
 	FInventoryEntry Entry;
 	const bool bHeld = Character->IsAlive() && Use->Inventory && Use->Inventory->GetItem(Use->GetHeldId(), Entry);
 	const EHeldWeapon NewWeapon = bHeld ? WeaponType(Entry.Item.Definition) : EHeldWeapon::None;
-	const FGuid NewItem = NewWeapon == EHeldWeapon::None ? FGuid() : Entry.Item.InstanceId;
+	const FGuid NewItem = bHeld ? Entry.Item.InstanceId : FGuid();
 	if (Weapon == NewWeapon && WeaponItem == NewItem) return;
 	CancelActions();
 	Weapon = NewWeapon;
 	WeaponItem = NewItem;
+	ShowItem(bHeld && Weapon == EHeldWeapon::None ? Entry.Item.Definition->ItemId : NAME_None);
 	const bool bPistol = Weapon == EHeldWeapon::Pistol, bKnife = Weapon == EHeldWeapon::Knife;
 	PistolView->SetVisibility(bPistol);
 	PistolBody->SetVisibility(bPistol);
 	for (auto& Part : KnifeParts) Part->SetVisibility(bKnife);
 	if (!bPistol) { MuzzleFlash->SetVisibility(false); FlashRemaining = 0; }
 	if (bPistol) UseAnimations(WeaponView, PistolBodyClass);
-	else if (bKnife) UseAnimations(WeaponView, KnifeBodyClass);
+	else if (bKnife || !HeldItemId.IsNone()) UseAnimations(WeaponView, KnifeBodyClass);
 	else UseAnimations(UnarmedView, UnarmedBody);
 	// Already at the hip on the first frame, so the weapon is drawn instead of appearing.
 	if (bPistol) ReadyIn = PlayArms(PistolDrawClip, .6f, 0, .1f) * .75f;
 	else if (bKnife) ReadyIn = PlayArms(KnifeDrawClip, .4f, 0, .1f) * .75f;
 	else ReadyIn = 0;
+	if (!HeldItemId.IsNone()) PlayArms(HeldItemId == FlashlightId ? FlashlightDrawClip : ItemDrawClip, .4f, 0, .1f);
+}
+
+void UPlayerWeaponComponent::ShowItem(FName ItemId)
+{
+	for (UStaticMeshComponent* Part : ItemParts) if (Part) Part->DestroyComponent();
+	ItemParts.Reset();
+	HeldItemId = ItemId;
+	bShowingUse = false;
+	if (ItemId.IsNone()) return;
+	for (const bool bView : { true, false })
+		for (UStaticMeshComponent* Part : ADroppedItem::AddModel(GetOwner(), bView ? Character->GetFirstPersonMesh() : Character->GetMesh(),
+			TEXT("hand_r"), ItemId, ItemGrip(ItemId)))
+		{
+			ShowTo(Part, bView);
+			// The body's own flashlight must not block the beam, which starts at the view's lens.
+			if (ItemId == FlashlightId) Part->SetCastShadow(false);
+			ItemParts.Add(Part);
+		}
+}
+
+void UPlayerWeaponComponent::UpdateItemUse()
+{
+	const bool bUsing = !HeldItemId.IsNone() && Use->IsUsing();
+	if (bUsing == bShowingUse) return;
+	bShowingUse = bUsing;
+	if (bUsing) PlayArms(HeldItemId == BandageId ? BandageUseClip : ConsumeClip, Use->GetUseSeconds(), .1f, .15f);
+	else if (UAnimInstance* Anim = Character->GetFirstPersonMesh()->GetAnimInstance()) Anim->StopSlotAnimation(.2f, ArmsSlot);
+}
+
+void UPlayerWeaponComponent::PointLight()
+{
+	if (HeldItemId != FlashlightId || !Use->IsHeldLightOn()) return;
+	const FTransform View = ViewTransform();
+	const FVector Eye = View.GetLocation(), Look = View.GetUnitAxis(EAxis::X);
+	FVector Lens = (ItemGrip(FlashlightId) * Character->GetFirstPersonMesh()->GetSocketTransform(TEXT("hand_r"), RTS_World))
+		.TransformPosition(FVector(0, 0, FlashlightLens));
+	// Never inside a wall, which would swallow the beam.
+	FHitResult Wall;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(HeldLight), false, Character);
+	if (GetWorld()->LineTraceSingleByChannel(Wall, Eye, Lens, ECC_Visibility, Query)) Lens = FMath::Lerp(Eye, Wall.Location, .85f);
+	// The beam crosses the centre of the view ahead, wherever the hand sways.
+	Use->PointHeldLight(Lens, Eye + Look * 1000.f);
 }
 
 float UPlayerWeaponComponent::PlayArms(UAnimSequence* Clip, float Seconds, float BlendIn, float BlendOut)
@@ -216,12 +288,14 @@ void UPlayerWeaponComponent::UpdateArmPitch()
 			*Property->ContainerPtrToValuePtr<FRotator>(Anim) = Pair.Value;
 }
 
-void UPlayerWeaponComponent::KeepKnifeReady()
+void UPlayerWeaponComponent::KeepReady()
 {
 	UAnimInstance* Anim = Character->GetFirstPersonMesh()->GetAnimInstance();
-	// Draw and slash end in this pose, so it takes over while they blend out.
-	if (Weapon == EHeldWeapon::Knife && Anim && KnifeReadyClip && !Anim->GetCurrentActiveMontage())
-		Anim->PlaySlotAnimationAsDynamicMontage(KnifeReadyClip, ArmsSlot, .08f, .08f, 1.f, 100);
+	UAnimSequence* Ready = Weapon == EHeldWeapon::Knife ? KnifeReadyClip : HeldItemId.IsNone() ? nullptr
+		: HeldItemId == FlashlightId ? FlashlightHoldClip : ItemHoldClip;
+	// Every other arm clip starts and ends in this pose, so it takes over while they blend out.
+	if (Anim && Ready && !Anim->GetCurrentActiveMontage())
+		Anim->PlaySlotAnimationAsDynamicMontage(Ready, ArmsSlot, .08f, .08f, 1.f, 100);
 }
 
 void UPlayerWeaponComponent::PlayKnifeSlash(float Seconds)
@@ -380,9 +454,11 @@ void UPlayerWeaponComponent::Advance(float Seconds)
 			SetMagazineVisible(Done < .22f || Done > .5f);
 		}
 	}
-	KeepKnifeReady();
+	UpdateItemUse();
+	KeepReady();
 	UpdateArmPitch();
 	UpdateCamera(Seconds);
+	PointLight();
 }
 
 void UPlayerWeaponComponent::TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Tick)

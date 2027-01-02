@@ -10,6 +10,8 @@
 class UBoxComponent;
 class UInventoryComponent;
 class UStaticMesh;
+class UStaticMeshComponent;
+class USceneComponent;
 class UMaterialInterface;
 class UTextRenderComponent;
 class APawn;
@@ -34,6 +36,8 @@ public:
 	/** Creates one NEW world-owned instance; never copies an existing inventory identity. */
 	static ADroppedItem* SpawnWorldItem(UWorld* World, const FInventoryItemProfile& Profile, const FTransform& Transform);
 	static ADroppedItem* RestoreWorldItem(UWorld* World, const FItemInstance& Item, FName ProfileId, const FTransform& Transform);
+	/** Builds the item's simple model. The floor item and the player's hand show the same one. */
+	static TArray<UStaticMeshComponent*> AddModel(AActor* Owner, USceneComponent* Parent, FName Socket, FName ItemId, const FTransform& Offset);
 	static bool GetWorldHalfExtent(const UItemDefinition* Definition, FVector& OutExtent);
 	bool WouldMoveAtFeet(APawn* Player) const;
 	static TArray<TWeakObjectPtr<ADroppedItem>> FindNearby(APawn* Player);
